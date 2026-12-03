@@ -18,10 +18,19 @@ owrt-como/                     # 仓库根 = 包目录（UPDATE_PACKAGE 克隆�
     │   │   └── repositories.d/
     │   │       ├── vantage.list
     │   │       └── dllkids.list
+    │   ├── init.d/
+    │   │   └── honkloom        # HonkLoom 服务
+    │   ├── rc.d/
+    │   │   └── S96honkloom -> ../init.d/honkloom
     │   └── uci-defaults/
     │       └── 99-honk
-    ├── usr/sbin/honk-update
-    └── usr/share/owrt-como/apk/   # 随固件分发的离线 apk
+    ├── usr/
+    │   ├── bin/honkloom        # 6.8 MB 静态二进制
+    │   ├── sbin/honk-update
+    │   ├── share/luci/menu.d/luci-app-honkloom.json
+    │   ├── share/rpcd/acl.d/luci-app-honkloom.json
+    │   └── share/owrt-como/apk/   # 随固件分发的离线 apk
+    └── www/luci-static/resources/view/honkloom/panel.js
 ```
 
 - `files/etc/apk/keys/vantage-signing.pem`：vantage 主题的 apk 签名公钥
@@ -176,5 +185,49 @@ apk update
 - 仓库路径里的 `25.12` 对应 apk 3.x 固件；将来主干升级记得同步修改
   `repositories.d/dllkids.list` 和 CI 里的下载地址。
 - honk 与 dae 不能同时运行。
-- 想试 HonkLoom（另一个独立面板）不需要换核，但它同样要求 `honk-core config validate`，
-  必须基于本仓库这套 core；它自己再起一个 `:2027` 服务。
+
+## HonkLoom（独立面板，已内置）
+
+固件自带 [HonkLoom](https://github.com/kenzok8/HonkLoom) v0.1.1 的 arm64 二进制，
+不联网、不装包，开机即用。
+
+| 项 | 值 |
+| :--- | :--- |
+| 二进制 | `/usr/bin/honkloom`（6.8 MB，Go 静态链接，aarch64） |
+| SHA256 | `55fd9c796ee050afb5f3662a67c5584a8e5c34b4d3e35665d1cf7c8ab5830b8d` |
+| 服务 | `/etc/init.d/honkloom`，开机自启（`/etc/rc.d/S96honkloom`） |
+| 监听 | `0.0.0.0:2027` |
+| 状态 | `/etc/honkloom/state.json` |
+| 目标配置 | `/etc/honk/config.dae`、核心 `/usr/bin/honk-core` |
+| Geo | `/usr/share/v2ray`（honkloom 默认 `-assets`） |
+| 菜单 | LuCI「服务 → HonkLoom」，iframe 内嵌 `:2027` |
+
+来源：`honkloom_0.1.1_linux_arm64.tar.gz`（上游 `SHA256SUMS` 里的
+`0a810b1f2df4b24437aff03aca803dfc68392692994069a86b128ea370373764`），只取其中的
+`honkloom` 单文件，`honk-core` / geo 不重复打包。
+
+### 和 LuCI 那套面板的关系
+
+两个面板管理**同一份** `/etc/honk/config.dae`，但模型不同：
+
+- LuCI 那套：`honk.main.*` + `control.sh` 渲染配置，逐项改
+- HonkLoom：`/etc/honkloom/state.json` 是唯一真源，点「应用」时整份重写 `config.dae` + `secrets.dae`
+
+所以**别两边混着改**：在 LuCI 里改完再去 HonkLoom 保存，LuCI 的改动会被整份覆盖；
+反之亦然。要长期用 HonkLoom，就用它接管配置；要留 LuCI，就把它停掉：
+
+```sh
+/etc/init.d/honkloom stop
+/etc/init.d/honkloom disable     # 删掉 /etc/rc.d/S96honkloom，sysupgrade 后仍有效
+```
+
+### 安全
+
+默认 `0.0.0.0:2027` 且**无密码**——能访问 LAN 的人就能改分流、看订阅、重启代理。
+第一次进面板先设密码；不要把 2027 映射到公网。只想本机用就把 init 脚本里的
+`-listen` 改成 `127.0.0.1:2027`（此时 LuCI 的 iframe 页签用不了，走 SSH 隧道）。
+
+### 更新
+
+二进制是随固件提交的，不跟 CI。换版本时替换 `files/usr/bin/honkloom`、
+更新上面的 SHA256，再刷一次固件即可。
