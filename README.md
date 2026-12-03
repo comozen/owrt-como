@@ -26,6 +26,7 @@ owrt-como/                     # 仓库根 = 包目录（UPDATE_PACKAGE 克隆�
     ├── usr/
     │   ├── bin/honkloom        # 6.8 MB 静态二进制
     │   ├── sbin/honk-update
+    │   ├── sbin/honkloom-update
     │   ├── share/luci/menu.d/luci-app-honkloom.json
     │   ├── share/rpcd/acl.d/luci-app-honkloom.json
     │   └── share/owrt-como/apk/   # 随固件分发的离线 apk
@@ -180,6 +181,16 @@ ls -l /etc/apk/keys/vantage-signing.pem /etc/apk/keys/dllkids-feed.pub.pem
 apk update        # 不应再出现 dllkids 的 UNTRUSTED 警告
 ```
 
+## 在线更新一览
+
+| 对象 | 命令 | 走什么 |
+| :--- | :--- | :--- |
+| 系统软件包 / vantage 主题 | LuCI「软件包」或 `apk add -u …` | 已配置的 apk 源 |
+| honk 套装（`honk` + `luci-app-honk`） | `honk-update` | dllkids honk 子源，manifest + SHA256 校验后本地安装 |
+| HonkLoom 面板 | `honkloom-update` | GitHub Releases，tar.gz + SHA256SUMS 校验 |
+
+三者都不依赖 LuCI 的「软件包」页；那个页面只负责系统包。
+
 ## 注意
 
 - 这个包里的文件会随固件分发；sysupgrade 后仍然存在，无需手动添加。
@@ -234,7 +245,19 @@ apk update        # 不应再出现 dllkids 的 UNTRUSTED 警告
 第一次进面板先设密码；不要把 2027 映射到公网。只想本机用就把 init 脚本里的
 `-listen` 改成 `127.0.0.1:2027`（此时 LuCI 的 iframe 页签用不了，走 SSH 隧道）。
 
-### 更新
+### 在线更新
 
-二进制是随固件提交的，不跟 CI。换版本时替换 `files/usr/bin/honkloom`、
-更新上面的 SHA256，再刷一次固件即可。
+```sh
+honkloom-update
+```
+
+不经过 apk 源：问 `releases/latest` 拿 tag → 下 `honkloom_<ver>_linux_arm64.tar.gz`
+→ 用 `SHA256SUMS` 校验 → 停服务、替换 `/usr/bin/honkloom`、起服务；
+已经是最新会直接退出。GitHub 直连不通时：
+
+```sh
+GH_PROXY=https://ghfast.top/ honkloom-update
+```
+
+固件内置的版本仍由本仓库 `files/usr/bin/honkloom` 决定；在线更新写进 overlay，
+sysupgrade 会保留，不会被内置版本盖回去。

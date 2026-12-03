@@ -1,0 +1,64 @@
+#!/bin/sh
+# 在线更新 HonkLoom 面板
+#
+# 上游的 OpenWrt apk 标 aarch64_generic，与本固件的 aarch64_cortex-a53
+# 不是同一个架构标签，apk add 会判 uninstallable；所以这里直接取
+# release 里的 linux_arm64 二进制，按文件替换 /usr/bin/honkloom。
+#
+# GitHub 直连不通时加加速前缀：
+#   GH_PROXY=https://ghfast.top/ honkloom-update
+set -e
+
+PROXY="${GH_PROXY:-}"
+REPO="kenzok8/HonkLoom"
+BIN="/usr/bin/honkloom"
+TMP="$(mktemp -d)"
+trap 'rm -rf "$TMP"' EXIT INT TERM
+
+url() { printf '%s%s\n' "$PROXY" "$1"; }
+
+echo "查询最新版本 ..."
+tag=$(curl -fsSLI "$(url "https://github.com/$REPO/releases/latest")" 2>/dev/null |
+	sed -n 's#^[Ll]ocation:.*/tag/\([^[:space:]]*\).*#\1#p' | tr -d '\r' | head -1)
+[ -n "$tag" ] || { echo "拿不到最新 tag（GitHub 可能被墙，试试 GH_PROXY）"; exit 1; }
+ver=${tag#v}
+echo "最新版本：$tag"
+
+current=$("$BIN" -version 2>/dev/null | awk '{print $2}' || true)
+if [ "$current" = "$ver" ]; then
+	echo "已经是 $ver，无需更新"
+	exit 0
+fi
+
+asset="honkloom_${ver}_linux_arm64.tar.gz"
+base="$(url "https://github.com/$REPO/releases/download/$tag")"
+
+echo "下载 $asset ..."
+curl -fsSL -o "$TMP/$asset" "$base/$asset"
+curl -fsSL -o "$TMP/SHA256SUMS" "$base/SHA256SUMS" 2>/dev/null || true
+
+if [ -s "$TMP/SHA256SUMS" ]; then
+	want=$(sed -n "s/^\([0-9a-f]\{64\}\)[[:space:]]*\*\?${asset}\$/\1/p" "$TMP/SHA256SUMS" | head -1)
+	if [ -n "$want" ]; then
+		got=$(sha256sum "$TMP/$asset" | cut -d' ' -f1)
+		[ "$got" = "$want" ] || { echo "$asset SHA256 不匹配，放弃"; exit 1; }
+	else
+		echo "警告：SHA256SUMS 里没有 $asset，跳过校验"
+	fi
+else
+	echo "警告：拿不到 SHA256SUMS，跳过校验"
+fi
+
+tar xzf "$TMP/$asset" -C "$TMP" honkloom || { echo "解包失败"; exit 1; }
+[ -s "$TMP/honkloom" ] || { echo "压缩包里没有 honkloom"; exit 1; }
+
+echo "停止服务 ..."
+/etc/init.d/honkloom stop >/dev/null 2>&1 || true
+
+cp "$TMP/honkloom" "$BIN"
+chmod 0755 "$BIN"
+
+echo "启动服务 ..."
+/etc/init.d/honkloom start >/dev/null 2>&1 || echo "警告：honkloom 启动失败，检查 /etc/init.d/honkloom"
+echo "已更新：$("$BIN" -version 2>/dev/null || echo "$ver")"
+echo "面板：http://$(uci -q get network.lan.ipaddr 2>/dev/null || echo '<路由器IP>'):2027"
