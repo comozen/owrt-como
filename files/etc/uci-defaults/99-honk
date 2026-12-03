@@ -1,16 +1,19 @@
 #!/bin/sh
-# 首次启动：离线安装随固件打包的 honk（不访问网络）
+# 首次开机：离线安装随固件打包的 honk（不访问网络）
 #
-# apk 文件在 /usr/share/owrt-como/apk/，签名公钥已在
-# /etc/apk/keys/daeuniverse.pem；依赖的 kmod 与 v2ray 地理数据已编进固件。
-# 安装成功后 LuCI 会出现「服务 → daehonk」菜单。
+# 包来源：https://down.dllkids.xyz/openwrt-feed/honk/25.12/aarch64_cortex-a53
+#   honk           —— 打过 config validate / 全局 --config 补丁的 honk-core + 控制脚本
+#   luci-app-honk  —— LuCI 界面 + Doona 资产（/usr/share/doona）
+#
+# 依赖的 kmod、内核 BTF、Geo 数据，以及 ip-full / sqlite3-cli / usign /
+# coreutils-stat / curl / ucode-mod-socket 必须已编进固件，
+# 否则 apk add --no-network 会因依赖缺失整体失败。
 #
 # 失败时保留日志 /tmp/honk-install.log，脚本本身仍返回 0，
 # 避免每次开机反复执行；需要重试时可手动执行：
 #   apk add --no-network --allow-untrusted /usr/share/owrt-como/apk/*.apk
 
 [ -x /usr/bin/apk ] || exit 0
-[ -x /usr/bin/honk-core ] && exit 0
 
 DIR=/usr/share/owrt-como/apk
 [ -d "$DIR" ] || exit 0
@@ -18,8 +21,27 @@ DIR=/usr/share/owrt-como/apk
 set -- "$DIR"/*.apk
 [ -e "$1" ] || exit 0
 
+LEGACY=0
+# 旧固件装的是官方 daeuniverse 包（没有 /usr/share/honk/control.sh）。
+# 两套包同名同路径，不能并存：先停服务、备份旧配置、卸载，再装新的一套。
+if [ -x /usr/bin/honk-core ] && [ ! -e /usr/share/honk/control.sh ]; then
+	LEGACY=1
+	/etc/init.d/honk stop >/dev/null 2>&1
+	rm -rf /etc/honk.pre-kenzok8 /etc/config/honk.pre-kenzok8
+	[ -d /etc/honk ] && cp -a /etc/honk /etc/honk.pre-kenzok8 2>/dev/null
+	[ -f /etc/config/honk ] && cp -a /etc/config/honk /etc/config/honk.pre-kenzok8 2>/dev/null
+	apk del honk luci-app-honk luci-lib-daeuniverse \
+		luci-i18n-daeuniverse-zh-cn vmlinux-btf-builtin >/dev/null 2>&1
+	rm -rf /etc/honk /etc/config/honk
+fi
+
 if apk add --no-network --allow-untrusted "$@" >/tmp/honk-install.log 2>&1; then
-	logger -t owrt-como "honk installed from bundled apk"
+	# 开机时才装的包不会自动执行自己的 uci-defaults，手动补一次（启用 init 脚本）
+	if [ -x /etc/uci-defaults/90-honk ]; then
+		/etc/uci-defaults/90-honk >/dev/null 2>&1
+		rm -f /etc/uci-defaults/90-honk
+	fi
+	logger -t owrt-como "honk installed from bundled apk (legacy=$LEGACY)"
 	rm -f /tmp/honk-install.log
 else
 	logger -t owrt-como "honk install failed, see /tmp/honk-install.log"

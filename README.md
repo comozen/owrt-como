@@ -1,6 +1,6 @@
 # owrt-como
 
-个人自定义文件包（OpenWrt / ImmortalWrt）。把 `files/` 下的内容原样安装进固件
+个人自定义文件包（OpenWrt / ImmortalWrt 25.12）。把 `files/` 下的内容原样安装进固件
 rootfs，不编译任何源码。
 
 ## 目录结构
@@ -10,22 +10,27 @@ owrt-como/                     # 仓库根 = 包目录（UPDATE_PACKAGE 克隆�
 ├── Makefile
 ├── README.md
 └── files/                     # 这里的路径 = 固件里的绝对路径
-    └── etc/
-        ├── apk/
-        │   ├── keys/
-        │   │   └── vantage-signing.pem
-        │   └── repositories.d/
-        │       └── vantage.list
-        └── ...
+    ├── etc/
+    │   ├── apk/
+    │   │   ├── keys/
+    │   │   │   ├── vantage-signing.pem
+    │   │   │   └── dllkids-feed.pub.pem
+    │   │   └── repositories.d/
+    │   │       ├── vantage.list
+    │   │       └── dllkids.list
+    │   └── uci-defaults/
+    │       └── 99-honk
+    ├── usr/sbin/honk-update
+    └── usr/share/owrt-como/apk/   # 随固件分发的离线 apk
 ```
 
 - `files/etc/apk/keys/vantage-signing.pem`：vantage 主题的 apk 签名公钥
   （SHA256 `c8a6c83eeb49ca2407932fb5e95785776128cef87db75ebaea0fe4171eee2157`）
 - `files/etc/apk/repositories.d/vantage.list`：vantage 的 apk 仓库地址
-- `files/etc/apk/keys/daeuniverse.pem`：daeuniverse（dae / honk）的 apk 签名公钥
-  （SHA256 `5aae30568b7e08f86ea3e72a19fa281d835ba4eff8ab38849abcd2b0884c6cd5`）
-- `files/etc/apk/repositories.d/daeuniverse.list`：dae / honk 的 apk 仓库地址
-  （`aarch64_cortex-a53` / 25.12，使用 `@daeuniverse` 标签）
+- `files/etc/apk/keys/dllkids-feed.pub.pem`：kenzok8（dllkids）源的公钥，ECDSA P-256 PEM，
+  用于校验 honk 套装的升级包
+- `files/etc/apk/repositories.d/dllkids.list`：honk 子源，`@dllkids` 标签，
+  指向 `.../openwrt-feed/honk/25.12/aarch64_cortex-a53/packages.adb`
 
 ## 加新文件
 
@@ -64,78 +69,102 @@ CONFIG_PACKAGE_owrt-como=y
 如果以后想改成 feed 方式（源码 fork 的 `feeds.conf.default` 加一行 `src-git`），
 需要把 `Makefile` 和 `files/` 放进一层子目录（例如 `owrt-como/`），再调整 feed 配置。
 
-## dae / honk
+## honk（kenzok8 套装）
 
-仓库同时做了两件事：
+固件里用的是 [kenzok8/openwrt-honk](https://github.com/kenzok8/openwrt-honk) 那套，
+**不是** daeuniverse 官方那套。两者包名相同（`honk` / `luci-app-honk`），文件和
+UCI 布局都不一样，不能混装。
 
-1. 带上 daeuniverse 的签名公钥和 apk 仓库地址：
-   - `files/etc/apk/keys/daeuniverse.pem`
-   - `files/etc/apk/repositories.d/daeuniverse.list`
-2. 把 honk 相关 apk 离线打包进固件：
-   - `files/usr/share/owrt-como/apk/honk-*.apk`
-   - `files/usr/share/owrt-como/apk/luci-app-honk-*.apk`
-   - `files/usr/share/owrt-como/apk/luci-lib-daeuniverse-*.apk`
-   - `files/usr/share/owrt-como/apk/luci-i18n-daeuniverse-zh-cn-*.apk`
-   - `files/usr/share/owrt-como/apk/vmlinux-btf-builtin-*.apk`
+| 组件 | 说明 |
+| :--- | :--- |
+| `honk` | 上游 `daeuniverse/honk` v0.1.0-beta.7 源码 + `config validate` 补丁（139 行），交叉编译成 aarch64 二进制；带 `/usr/share/honk/*.sh` 控制脚本、`system.dae` / `secrets.dae` 和 UCI 段 `honk.main` |
+| `luci-app-honk` | 完整 LuCI 界面（概览 / 配置 / 日志 / 维护），中文内置；同时装 Doona 前端到 `/usr/share/doona` |
 
-首次开机时 `/etc/uci-defaults/99-honk` 会自动离线安装这些包
-（`apk add --no-network`，不访问网络），安装后 LuCI 出现「服务 → daehonk」。
-安装失败时日志在 `/tmp/honk-install.log`，可手动重试：
+- 版本：`honk-2026.11.30-r1`、`luci-app-honk-2026.12.01.1-r1`（跟着上游 tag 走）
+- 菜单：LuCI「服务 → Honk」，首次进入要先初始化
+- Doona：`honk` 在 `127.0.0.1:9527` 提供，需要 SSH 隧道访问
+  （`ssh -L 9527:127.0.0.1:9527 root@路由器`）
+
+### 离线打包与安装
+
+`files/usr/share/owrt-como/apk/` 里放两个 apk，首次开机由 `99-honk` 离线安装：
 
 ```sh
 apk add --no-network --allow-untrusted /usr/share/owrt-como/apk/*.apk
 ```
 
-注意：
+装完执行一次包自带的 `90-honk`（启用 init 脚本），服务本身仍要初始化后才启动。
 
-- honk 需要内核 BTF（`/sys/kernel/btf/vmlinux`）。构建时 `PRIVATE.txt` 必须包含：
+### 必须编进固件的依赖
 
-  ```
-  CONFIG_KERNEL_DEBUG_INFO_REDUCED=n
-  CONFIG_KERNEL_DEBUG_INFO_BTF=y
-  CONFIG_PACKAGE_kmod-sched-bpf=y
-  CONFIG_PACKAGE_v2ray-geoip=y
-  CONFIG_PACKAGE_v2ray-geosite=y
-  ```
+`Config/PRIVATE.txt` 需要包含（`kmod` / BTF / Geo 那几条沿用原来的）：
 
-  （`kmod-veth`、`kmod-nft-queue`、`kmod-nfnetlink-queue`、`kmod-sched-core`、
-  `kmod-nf-conntrack` 默认已是 `=y`。）
+```
+CONFIG_KERNEL_DEBUG_INFO_REDUCED=n
+CONFIG_KERNEL_DEBUG_INFO_BTF=y
+CONFIG_PACKAGE_kmod-sched-bpf=y
+CONFIG_PACKAGE_kmod-sched-core=y
+CONFIG_PACKAGE_kmod-veth=y
+CONFIG_PACKAGE_kmod-nft-queue=y
+CONFIG_PACKAGE_kmod-nfnetlink-queue=y
+CONFIG_PACKAGE_kmod-nf-conntrack=y
+CONFIG_PACKAGE_v2ray-geoip=y
+CONFIG_PACKAGE_v2ray-geosite=y
+CONFIG_PACKAGE_flock=y
+CONFIG_PACKAGE_ip-full=y
+CONFIG_PACKAGE_sqlite3-cli=y
+CONFIG_PACKAGE_usign=y
+CONFIG_PACKAGE_coreutils-stat=y
+CONFIG_PACKAGE_curl=y
+CONFIG_PACKAGE_ucode-mod-socket=y
+```
 
-- honk 安装在 overlay 上，约占用几十 MB；普通 sysupgrade 会保留，`-n` 清空或
-  重新刷机后由上面的 uci-defaults 自动装回。
-- honk 与 dae 不能同时运行。
-## honk 版本维护
+最后六个是 kenzok8 这套多出来的用户态依赖（官方那套没有）：
+`ip-full`（服务脚本启停接口）、`sqlite3-cli`（状态库完整性检查）、`usign`（更新清单验签）、
+`coreutils-stat`（`stat -c`）、`curl`（探测订阅 / 连通性）、`ucode-mod-socket`（节点测速）。
 
-- **构建时**：CI 的 `Scripts/Packages.sh` 会从 daeuniverse 仓库拉取这 5 个 apk 的最新版本，
-  覆盖本仓库里的 `files/usr/share/owrt-como/apk/`（下载失败则保留仓库里的版本，不影响构建）。
-- **刷机后**：首次开机由 `/etc/uci-defaults/99-honk` 离线安装这些 apk，
-  所以固件里是**构建时**的最新版本。
-- **手动更新**（不自动开机升级）：
+`vmlinux-btf-builtin` 不再需要：内核已带 BTF，且 kenzok8 的包不依赖 `vmlinux-btf`。
 
-  ```sh
-  honk-update
-  ```
+### 从旧固件升级
 
-  它等价于：
+旧固件装的是官方 daeuniverse 包。`99-honk` 会检测到（`/usr/share/honk/control.sh`
+不存在即为官方版），自动停服务 → 备份 `/etc/honk` 到 `/etc/honk.pre-kenzok8`、
+`/etc/config/honk` 到 `/etc/config/honk.pre-kenzok8` → 卸载官方包 → 装新的一套。
 
-  ```sh
-  apk update
-  apk add -u honk@daeuniverse luci-app-honk@daeuniverse \
-      luci-lib-daeuniverse@daeuniverse \
-      luci-i18n-daeuniverse-zh-cn@daeuniverse \
-      vmlinux-btf-builtin@daeuniverse
-  ```
+- 两套的 `config.dae` 结构不同，**节点不会自动迁移**，需要在新面板里重新导入或粘贴分享链接；
+  旧的 `node { }` 块可以从 `/etc/honk.pre-kenzok8/config.dae` 里手工抄。
+- 若 sysupgrade 保留分区后仍显示旧菜单，先 `apk del honk luci-app-honk` 再重启。
 
-  本地 apk 安装会把包锁定在 `/etc/apk/world`（`honk><Q1…`），
-  `@daeuniverse` 重新声明会解除锁定，之后 LuCI 的更新功能也能正常使用。
+### 手动更新
+
+```sh
+honk-update
+```
+
+等价于：
+
+```sh
+apk update
+apk add -u honk@dllkids luci-app-honk@dllkids
+```
+
+本地 apk 安装会把包锁定在 `/etc/apk/world`（`honk><Q1…`），
+`@dllkids` 重新声明会解除锁定，之后 LuCI 维护页的更新功能也能正常使用。
+
+### 版本维护
+
+- **构建时**：CI 的 `Scripts/Packages.sh` 从 dllkids 的 honk 子源拉
+  `manifest-honk.txt`、按里面的 SHA256 下载并校验两个 apk，覆盖本仓库里的
+  `files/usr/share/owrt-como/apk/`（失败则保留仓库里的版本，不影响构建）。
+- **刷机后**：版本就是构建时那一刻的；想追新用 `honk-update`。
 
 ## 验证
 
 固件里应存在：
 
 ```sh
-ls -l /etc/apk/keys/vantage-signing.pem
-cat /etc/apk/repositories.d/vantage.list
+ls -l /etc/apk/keys/vantage-signing.pem /etc/apk/keys/dllkids-feed.pub.pem
+cat /etc/apk/repositories.d/dllkids.list
 apk update
 ```
 
@@ -144,4 +173,8 @@ apk update
 - 这个包里的文件会随固件分发；sysupgrade 后仍然存在，无需手动添加。
 - 密钥只信任 anothaDev 签名的包，升级主题请定向执行：
   `apk add -u luci-theme-vantage`，不要全量 `apk upgrade`。
-- 仓库路径里的 `25.12` 对应 apk 3.x 固件；将来主干升级记得同步修改。
+- 仓库路径里的 `25.12` 对应 apk 3.x 固件；将来主干升级记得同步修改
+  `repositories.d/dllkids.list` 和 CI 里的下载地址。
+- honk 与 dae 不能同时运行。
+- 想试 HonkLoom（另一个独立面板）不需要换核，但它同样要求 `honk-core config validate`，
+  必须基于本仓库这套 core；它自己再起一个 `:2027` 服务。
