@@ -16,8 +16,7 @@ owrt-como/                     # 仓库根 = 包目录（UPDATE_PACKAGE 克隆�
     │   │   │   ├── vantage-signing.pem
     │   │   │   └── dllkids-feed.pub.pem
     │   │   └── repositories.d/
-    │   │       ├── vantage.list
-    │   │       └── dllkids.list
+    │   │       └── vantage.list
     │   ├── init.d/
     │   │   └── honkloom        # HonkLoom 服务
     │   ├── rc.d/
@@ -36,10 +35,8 @@ owrt-como/                     # 仓库根 = 包目录（UPDATE_PACKAGE 克隆�
 - `files/etc/apk/keys/vantage-signing.pem`：vantage 主题的 apk 签名公钥
   （SHA256 `c8a6c83eeb49ca2407932fb5e95785776128cef87db75ebaea0fe4171eee2157`）
 - `files/etc/apk/repositories.d/vantage.list`：vantage 的 apk 仓库地址
-- `files/etc/apk/keys/dllkids-feed.pub.pem`：kenzok8（dllkids）源的公钥，ECDSA P-256 PEM，
-  用于校验 honk 套装的升级包
-- `files/etc/apk/repositories.d/dllkids.list`：honk 子源，`@dllkids` 标签，
-  指向 `.../openwrt-feed/honk/25.12/aarch64_cortex-a53/packages.adb`
+- `files/etc/apk/keys/dllkids-feed.pub.pem`：kenzok8（dllkids）源公布的公钥，ECDSA P-256 PEM。
+  目前**不挂源**，留作备用（见下面「为什么不挂 dllkids 源」）
 
 ## 加新文件
 
@@ -150,15 +147,22 @@ CONFIG_PACKAGE_ucode-mod-socket=y
 honk-update
 ```
 
-等价于：
+它不经过软件源：读子源的 `manifest-honk.txt`，按里面的 SHA256 下载两个 apk 并校验，
+再 `apk add --allow-untrusted` 本地安装，安装前会先清掉 `/etc/apk/world` 里的版本锁定。
 
-```sh
-apk update
-apk add -u honk@dllkids luci-app-honk@dllkids
+### 为什么不挂 dllkids 源
+
+dllkids 的 honk 子源索引签名对不上它自己发布的 `keys/dllkids-feed.pub.pem`
+（上游安装脚本里也写了"仓库正在过渡到稳定 key 期间"，失败就回落 `--allow-untrusted`）。
+挂在 `repositories.d` 里的后果是：LuCI「软件包」每次刷新都报
+
+```
+WARNING: ... packages.adb: UNTRUSTED signature
 ```
 
-本地 apk 安装会把包锁定在 `/etc/apk/world`（`honk><Q1…`），
-`@dllkids` 重新声明会解除锁定，之后 LuCI 维护页的更新功能也能正常使用。
+而且从该源装包也全被拒。固件本身是离线打包安装的，不需要这个源，所以干脆不挂：
+需要升级时用 `honk-update`，它自己带 `--allow-untrusted`。等上游把签名修好，
+把 `@dllkids` 那行加回 `repositories.d` 即可恢复在线升级。
 
 ### 版本维护
 
@@ -173,8 +177,7 @@ apk add -u honk@dllkids luci-app-honk@dllkids
 
 ```sh
 ls -l /etc/apk/keys/vantage-signing.pem /etc/apk/keys/dllkids-feed.pub.pem
-cat /etc/apk/repositories.d/dllkids.list
-apk update
+apk update        # 不应再出现 dllkids 的 UNTRUSTED 警告
 ```
 
 ## 注意
@@ -183,7 +186,7 @@ apk update
 - 密钥只信任 anothaDev 签名的包，升级主题请定向执行：
   `apk add -u luci-theme-vantage`，不要全量 `apk upgrade`。
 - 仓库路径里的 `25.12` 对应 apk 3.x 固件；将来主干升级记得同步修改
-  `repositories.d/dllkids.list` 和 CI 里的下载地址。
+  `honk-update` 和 CI 里的下载地址。
 - honk 与 dae 不能同时运行。
 
 ## HonkLoom（独立面板，已内置）

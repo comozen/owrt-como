@@ -1,14 +1,32 @@
 #!/bin/sh
-# 手动更新 honk 套装（从 kenzok8 的 dllkids 子源）
+# 手动更新 honk 套装
 #
-# 离线安装的本地 .apk 会把包锁定在 /etc/apk/world（honk><Q1…），
-# 用 @dllkids 重新声明即可解除锁定并升级到源里的最新版。
+# 不走软件源：dllkids 的 honk 子源索引签名对不上它自己公布的公钥，
+# 挂在 repositories.d 里只会让 apk 每次刷新都报 UNTRUSTED。
+# 这里改成直接按 manifest-honk.txt 取包，逐个校验 SHA256 后本地安装。
 set -e
 
-apk update
-apk add -u \
-	honk@dllkids \
-	luci-app-honk@dllkids
+BASE="https://down.dllkids.xyz/openwrt-feed/honk/25.12/aarch64_cortex-a53"
+TMP="$(mktemp -d)"
+trap 'rm -rf "$TMP"' EXIT INT TERM
+
+echo "读取清单 ..."
+curl -fsSL -o "$TMP/manifest" "$BASE/manifest-honk.txt"
+
+for pkg in honk luci-app-honk; do
+	file=$(sed -n "s/^${pkg}=//p" "$TMP/manifest" | head -1)
+	want=$(sed -n "s/^${pkg}_sha256=//p" "$TMP/manifest" | head -1)
+	[ -n "$file" ] && [ -n "$want" ] || { echo "清单里没有 $pkg"; exit 1; }
+	echo "下载 $file"
+	curl -fsSL -o "$TMP/$file" "$BASE/$file"
+	got=$(sha256sum "$TMP/$file" | cut -d' ' -f1)
+	[ "$got" = "$want" ] || { echo "$file SHA256 不匹配，放弃"; exit 1; }
+done
+
+# 本地 apk 安装会在 world 里留下版本锁定（honk><…），先解除才能升级
+sed -i '/^honk[<>=~]/d; /^luci-app-honk[<>=~]/d' /etc/apk/world 2>/dev/null || true
+
+apk add --allow-untrusted "$TMP"/*.apk
 
 echo "honk 已更新：$(apk info -v honk 2>/dev/null | head -1)"
 echo "如服务在运行，重启生效：/etc/init.d/honk restart"
