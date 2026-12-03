@@ -191,13 +191,13 @@ apk update        # 不应再出现 dllkids 的 UNTRUSTED 警告
 
 ## HonkLoom（独立面板，已内置）
 
-固件自带 [HonkLoom](https://github.com/kenzok8/HonkLoom) v0.1.1 的 arm64 二进制，
+固件自带 [HonkLoom](https://github.com/kenzok8/HonkLoom) v0.1.3 的 arm64 二进制，
 不联网、不装包，开机即用。
 
 | 项 | 值 |
 | :--- | :--- |
 | 二进制 | `/usr/bin/honkloom`（6.8 MB，Go 静态链接，aarch64） |
-| SHA256 | `55fd9c796ee050afb5f3662a67c5584a8e5c34b4d3e35665d1cf7c8ab5830b8d` |
+| SHA256 | `239d8e6ffd3fdd248e265f7ae2a421c4d5d82def3f1786162b0ac62f4e1fd64c` |
 | 服务 | `/etc/init.d/honkloom`，开机自启（`/etc/rc.d/S96honkloom`） |
 | 监听 | `0.0.0.0:2027` |
 | 状态 | `/etc/honkloom/state.json` |
@@ -205,9 +205,13 @@ apk update        # 不应再出现 dllkids 的 UNTRUSTED 警告
 | Geo | `/usr/share/v2ray`（honkloom 默认 `-assets`） |
 | 菜单 | LuCI「服务 → HonkLoom」，iframe 内嵌 `:2027` |
 
-来源：`honkloom_0.1.1_linux_arm64.tar.gz`（上游 `SHA256SUMS` 里的
-`0a810b1f2df4b24437aff03aca803dfc68392692994069a86b128ea370373764`），只取其中的
+来源：`honkloom_0.1.3_linux_arm64.tar.gz`（上游 `SHA256SUMS` 里的
+`de03cb81be2dd6146cb4af56db63cdaada6a7bc36cbacc1713d41f7d9759ed4b`），只取其中的
 `honkloom` 单文件，`honk-core` / geo 不重复打包。
+
+> 上游发布的 OpenWrt apk 是 `aarch64_generic`，和本固件的 `aarch64_cortex-a53`
+> 不是同一个架构标签，`apk add` 会直接判 `uninstallable`。所以这里取通用 Linux 的
+> tar.gz 换成文件分发，绕开包管理器的架构校验。
 
 ### 和 LuCI 那套面板的关系
 
