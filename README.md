@@ -87,8 +87,8 @@ UCI 布局都不一样，不能混装。
 | `honk` | 上游 `daeuniverse/honk` v0.1.0-beta.7 源码 + `config validate` 补丁（139 行），交叉编译成 aarch64 二进制；带 `/usr/share/honk/*.sh` 控制脚本、`system.dae` / `secrets.dae` 和 UCI 段 `honk.main` |
 | `luci-app-honk` | 完整 LuCI 界面（概览 / 配置 / 日志 / 维护），中文内置；同时装 Doona 前端到 `/usr/share/doona` |
 
-- 版本：`honk-2026.11.30-r1`、`luci-app-honk-2026.12.01.1-r1`（跟着上游 tag 走）
-- 菜单：LuCI「服务 → Honk」，首次进入要先初始化
+- 版本：`honk-2026.12.04-r1`、`luci-app-honk-2026.12.04-r1`（跟着上游 tag 走）
+- 菜单：LuCI「服务 → Honk」，首次进入按面板提示启用（或 `uci set honk.main.enabled=1`）
 - Doona：`honk` 在 `127.0.0.1:9527` 提供，需要 SSH 隧道访问
   （`ssh -L 9527:127.0.0.1:9527 root@路由器`）
 
@@ -100,7 +100,8 @@ UCI 布局都不一样，不能混装。
 apk add --no-network --allow-untrusted /usr/share/owrt-como/apk/*.apk
 ```
 
-装完执行一次包自带的 `90-honk`（启用 init 脚本），服务本身仍要初始化后才启动。
+装完执行一次包自带的 `90-honk`（启用 init 脚本）。服务本身还要 `honk.main.enabled=1`
+才会启动；2026.12.04 起 `initialized` 不再是前置条件，未初始化时会自动适配 LAN 并写回配置。
 
 ### 必须编进固件的依赖
 
@@ -223,6 +224,17 @@ apk update        # 不应再出现 dllkids 的 UNTRUSTED 警告
 > 上游发布的 OpenWrt apk 是 `aarch64_generic`，和本固件的 `aarch64_cortex-a53`
 > 不是同一个架构标签，`apk add` 会直接判 `uninstallable`。所以这里取通用 Linux 的
 > tar.gz 换成文件分发，绕开包管理器的架构校验。
+
+### 服务启动条件
+
+上游 2026.12.04 起去掉了 `honk.main.initialized` 门槛：现在只看 `honk.main.enabled`，
+未初始化时 `control.sh` 会自动适配 LAN / 监听地址 / nfqueue 并写回配置。
+所以只用 HonkLoom 时，置位一次即可：
+
+```sh
+uci set honk.main.enabled=1
+uci commit honk
+```
 
 ### 和 LuCI 那套面板的关系
 
