@@ -3,30 +3,69 @@
 #
 # 不走软件源：dllkids 的 honk 子源索引签名对不上它自己公布的公钥，
 # 挂在 repositories.d 里只会让 apk 每次刷新都报 UNTRUSTED。
-# 这里改成直接按 manifest-honk.txt 取包，逐个校验 SHA256 后本地安装。
+# 这里直接按 manifest-honk.txt 取包，逐个校验 SHA256 后本地安装。
+#
+# 所有网络请求都带超时，apk 也加了超时和 --no-network：
+# 宁可几十秒报错，也不要像以前那样无声无息卡住。
 set -e
 
 BASE="https://down.dllkids.xyz/openwrt-feed/honk/25.12/aarch64_cortex-a53"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT INT TERM
 
-echo "读取清单 ..."
-curl -fsSL -o "$TMP/manifest" "$BASE/manifest-honk.txt"
+log() { echo "[$(date +%H:%M:%S)] $*"; }
+
+# fetch <max_seconds> <out> <url>
+fetch() {
+	curl -fsSL --connect-timeout 10 --retry 2 --retry-delay 2 \
+		--max-time "$1" -o "$2" "$3"
+}
+
+log "读取清单 ..."
+fetch 60 "$TMP/manifest" "$BASE/manifest-honk.txt"
 
 for pkg in honk luci-app-honk; do
 	file=$(sed -n "s/^${pkg}=//p" "$TMP/manifest" | head -1)
 	want=$(sed -n "s/^${pkg}_sha256=//p" "$TMP/manifest" | head -1)
 	[ -n "$file" ] && [ -n "$want" ] || { echo "清单里没有 $pkg"; exit 1; }
-	echo "下载 $file"
-	curl -fsSL -o "$TMP/$file" "$BASE/$file"
+	log "下载 $file (单包最大等 10 分钟)"
+	fetch 600 "$TMP/$file" "$BASE/$file"
 	got=$(sha256sum "$TMP/$file" | cut -d' ' -f1)
 	[ "$got" = "$want" ] || { echo "$file SHA256 不匹配，放弃"; exit 1; }
+	log "校验通过：$file"
 done
 
 # 本地 apk 安装会在 world 里留下版本锁定（honk><…），先解除才能升级
 sed -i '/^honk[<>=~]/d; /^luci-app-honk[<>=~]/d' /etc/apk/world 2>/dev/null || true
 
-apk add --allow-untrusted "$TMP"/*.apk
+APK_OPTS="--allow-untrusted"
+# 不访问软件源：依赖都已经装在固件里了。少这一步，apk 就可能卡在某个
+# 不可达的仓库（DNS 被代理接管、源站抽风）上，表现就是“升级卡住”。
+if apk --help 2>&1 | grep -q -- '--no-network'; then
+	APK_OPTS="$APK_OPTS --no-network"
+else
+	log "警告：这个 apk 不支持 --no-network，安装时仍可能访问软件源"
+fi
 
-echo "honk 已更新：$(apk info -v honk 2>/dev/null | head -1)"
+log "安装（最多等 5 分钟）..."
+rc=0
+if command -v timeout >/dev/null 2>&1; then
+	timeout 300 apk add $APK_OPTS "$TMP"/*.apk || rc=$?
+else
+	apk add $APK_OPTS "$TMP"/*.apk || rc=$?
+fi
+
+if [ "$rc" -eq 124 ] || [ "$rc" -eq 143 ]; then
+	echo "apk 超时（${rc}）——通常是等锁或连源。先这样查："
+	echo "  ps w | grep -E '[a]pk|[c]url|[w]get'   # 有没有卡住的进程"
+	echo "  killall apk 2>/dev/null                 # 有的话清掉再重试"
+	echo "  timeout 20 apk update                   # 单独确认 apk 的网络"
+	exit 1
+fi
+if [ "$rc" -ne 0 ]; then
+	echo "apk 返回 $rc，升级未完成（依赖缺失、锁、签名问题都可能）"
+	exit "$rc"
+fi
+
+log "完成：$(apk info -v honk 2>/dev/null | head -1)"
 echo "如服务在运行，重启生效：/etc/init.d/honk restart"
