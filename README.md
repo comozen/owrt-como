@@ -203,13 +203,13 @@ apk update        # 不应再出现 dllkids 的 UNTRUSTED 警告
 
 ## HonkLoom（独立面板，已内置）
 
-固件自带 [HonkLoom](https://github.com/kenzok8/HonkLoom) v0.1.4 的 arm64 二进制，
+固件自带 [HonkLoom](https://github.com/kenzok8/HonkLoom) v0.1.5 的 arm64 二进制，
 不联网、不装包，开机即用。
 
 | 项 | 值 |
 | :--- | :--- |
 | 二进制 | `/usr/bin/honkloom`（6.8 MB，Go 静态链接，aarch64） |
-| SHA256 | `adb4e4e1e0202c35df2a0b23aac9bb897d12b033b61a4eb815ebf8c6a38ac0ab` |
+| SHA256 | `7c407068bc738dc373efb443dd8cdf0239b940334ad096303e9ee4003e6c0d3a` |
 | 服务 | `/etc/init.d/honkloom`，开机自启（`/etc/rc.d/S96honkloom`） |
 | 监听 | `0.0.0.0:2027` |
 | 状态 | `/etc/honkloom/state.json` |
@@ -217,8 +217,8 @@ apk update        # 不应再出现 dllkids 的 UNTRUSTED 警告
 | Geo | `/usr/share/v2ray`（honkloom 默认 `-assets`） |
 | 菜单 | LuCI「服务 → HonkLoom」，iframe 内嵌 `:2027` |
 
-来源：`honkloom_0.1.4_linux_arm64.tar.gz`（上游 `SHA256SUMS` 里的
-`468687264fc41b69bfa3b84b97f0fa4c6329582942dc1c4b566ebd5a71c77b8c`），只取其中的
+来源：`honkloom_0.1.5_linux_arm64.tar.gz`（上游 `SHA256SUMS` 里的
+`451804be021f147af0f445ec582e7b5aaa951d5e5a3c97e165c487d5ca009b36`），只取其中的
 `honkloom` 单文件，`honk-core` / geo 不重复打包。
 
 > 上游发布的 OpenWrt apk 是 `aarch64_generic`，和本固件的 `aarch64_cortex-a53`
@@ -263,9 +263,16 @@ uci commit honk
 honkloom-update
 ```
 
-不经过 apk 源：问 `releases/latest` 拿 tag → 下 `honkloom_<ver>_linux_arm64.tar.gz`
-→ 用 `SHA256SUMS` 校验 → 停服务、替换 `/usr/bin/honkloom`、起服务；
-已经是最新会直接退出。GitHub 直连不通时：
+不经过 apk 源：问 `releases/latest` 拿 tag → 按 `uname -m` 选 `arm64` / `amd64` 包
+→ 用 `SHA256SUMS` 校验 → 解包后**先试跑**新二进制确认版本 → 停服务 → 原子替换
+（写 `honkloom.new` 再 `mv`）→ 起服务。
+
+```sh
+honkloom-update --check   # 只报版本，不动文件
+honkloom-update --force   # 版本相同也重装
+```
+
+所有网络请求都带超时和重试，不会无声卡住。GitHub 直连不通时：
 
 ```sh
 GH_PROXY=https://ghfast.top/ honkloom-update
