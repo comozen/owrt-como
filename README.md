@@ -23,9 +23,6 @@ owrt-como/                     # 仓库根 = 包目录（UPDATE_PACKAGE 克隆�
     │   │   └── S96honkloom -> ../init.d/honkloom
     │   └── uci-defaults/
     │       └── 99-honk
-    ├── root/                    # 登录后的快捷入口（软链到 /usr/sbin）
-    │   ├── honk-update -> ../usr/sbin/honk-update
-    │   └── honkloom-update -> ../usr/sbin/honkloom-update
     ├── usr/
     │   ├── bin/honkloom        # 6.8 MB 静态二进制
     │   ├── sbin/honk-update
@@ -195,8 +192,8 @@ apk update        # 不应再出现 dllkids 的 UNTRUSTED 警告
 
 三者都不依赖 LuCI 的「软件包」页；那个页面只负责系统包。
 
-两个更新脚本同时软链到 `/root/` 下，SSH 登录后直接 `./honk-update`、
-`./honkloom-update` 就能跑，也可以按名字在任意目录调用（`/usr/sbin` 在 PATH 里）。
+两个脚本装在 `/usr/sbin`，`/usr/sbin` 在 root 的 PATH 里，SSH 登录后
+任意目录直接敲 `honk-update` / `honkloom-update` 即可，不需要 `./`。
 
 ## 注意
 
