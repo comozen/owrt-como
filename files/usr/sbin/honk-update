@@ -217,6 +217,8 @@ update_honkloom() {
 	[ -s "$TMP/honkloom" ] || { echo "压缩包里没有 honkloom"; return 1; }
 
 	newver=$("$TMP/honkloom" -version 2>/dev/null | awk '{print $NF}' || true)
+	# 0.3.0 起 -version 输出带 v 前缀（honkloom v0.3.0），统一去掉再比
+	newver=${newver#v}
 	case "$newver" in
 		"${ver}"*) log "新二进制自检通过：$newver" ;;
 		*) echo "新二进制无法执行或版本不符（得到：${newver:-空}），不动现有文件"; return 1 ;;

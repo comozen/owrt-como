@@ -248,13 +248,13 @@ honk-update --check     # 只报版本：honk 已装 vs 源里，HonkLoom 当前
 
 ## HonkLoom（独立面板，已内置）
 
-固件自带 [HonkLoom](https://github.com/kenzok8/HonkLoom) v0.1.5 的 arm64 二进制，
+固件自带 [HonkLoom](https://github.com/kenzok8/HonkLoom) v0.3.0 的 arm64 二进制，
 不联网、不装包，开机即用。
 
 | 项 | 值 |
 | :--- | :--- |
 | 二进制 | `/usr/bin/honkloom`（6.8 MB，Go 静态链接，aarch64） |
-| SHA256 | `7c407068bc738dc373efb443dd8cdf0239b940334ad096303e9ee4003e6c0d3a` |
+| SHA256 | `40d05f6b800e0d99d6b2393db1cebbd8ec36564ec4aae72eae5e0f961518dd3c` |
 | 服务 | `/etc/init.d/honkloom`，开机自启（`/etc/rc.d/S96honkloom`） |
 | 监听 | `0.0.0.0:2027` |
 | 状态 | `/etc/honkloom/state.json` |
@@ -262,8 +262,8 @@ honk-update --check     # 只报版本：honk 已装 vs 源里，HonkLoom 当前
 | Geo | `/usr/share/v2ray`（honkloom 默认 `-assets`） |
 | 菜单 | LuCI「服务 → HonkLoom」，iframe 内嵌 `:2027` |
 
-来源：`honkloom_0.1.5_linux_arm64.tar.gz`（上游 `SHA256SUMS` 里的
-`451804be021f147af0f445ec582e7b5aaa951d5e5a3c97e165c487d5ca009b36`），只取其中的
+来源：`honkloom_0.3.0_linux_arm64.tar.gz`（上游 `SHA256SUMS` 里的
+`b27ae5a5555719866623521b5035df2825f66ad99036063e68895a195d654915`），只取其中的
 `honkloom` 单文件，`honk-core` / geo 不重复打包。
 
 > 上游发布的 OpenWrt apk 是 `aarch64_generic`，和本固件的 `aarch64_cortex-a53`
