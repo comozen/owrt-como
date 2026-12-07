@@ -25,8 +25,7 @@ owrt-como/                     # 仓库根 = 包目录（UPDATE_PACKAGE 克隆�
     │       └── 99-honk
     ├── usr/
     │   ├── bin/honkloom        # 6.8 MB 静态二进制
-    │   ├── sbin/honk-update
-    │   ├── sbin/honkloom-update
+    │   ├── sbin/honk-update       # 合并后的更新入口
     │   ├── share/luci/menu.d/luci-app-honkloom.json
     │   ├── share/rpcd/acl.d/luci-app-honkloom.json
     │   └── share/owrt-como/apk/   # 随固件分发的离线 apk
@@ -146,7 +145,7 @@ CONFIG_PACKAGE_ucode-mod-socket=y
 ### 手动更新
 
 ```sh
-honk-update
+honk-update honk
 ```
 
 它不经过软件源：读子源的 `manifest-honk.txt`，按里面的 SHA256 下载两个 apk 并校验，
@@ -187,13 +186,18 @@ apk update        # 不应再出现 dllkids 的 UNTRUSTED 警告
 | 对象 | 命令 | 走什么 |
 | :--- | :--- | :--- |
 | 系统软件包 / vantage 主题 | LuCI「软件包」或 `apk add -u …` | 已配置的 apk 源 |
-| honk 套装（`honk` + `luci-app-honk`） | `honk-update` | dllkids honk 子源，manifest + SHA256 校验后本地安装 |
-| HonkLoom 面板 | `honkloom-update` | GitHub Releases，tar.gz + SHA256SUMS 校验 |
+| honk 套装（`honk` + `luci-app-honk`） | `honk-update honk` | dllkids honk 子源，manifest + SHA256 校验后本地安装 |
+| HonkLoom 面板 | `honk-update honkloom` | GitHub Releases，tar.gz + SHA256SUMS 校验 |
+| 两个一起 | `honk-update all` | 上面两条依次执行 |
 
-三者都不依赖 LuCI 的「软件包」页；那个页面只负责系统包。
+`honk-update` 装在 `/usr/sbin`（root 的 PATH 里），SSH 登录后任意目录直接敲。
+不带参数且是交互终端时会给一个 1/2/3 菜单；非交互（脚本、cron）默认等于 `all`。
 
-两个脚本装在 `/usr/sbin`，`/usr/sbin` 在 root 的 PATH 里，SSH 登录后
-任意目录直接敲 `honk-update` / `honkloom-update` 即可，不需要 `./`。
+```sh
+honk-update --check     # 只报版本：honk 已装 vs 源里，HonkLoom 当前 vs 最新
+```
+
+它们都不依赖 LuCI 的「软件包」页；那个页面只负责系统包。
 
 ## 注意
 
@@ -263,7 +267,7 @@ uci commit honk
 ### 在线更新
 
 ```sh
-honkloom-update
+honk-update honkloom
 ```
 
 不经过 apk 源：问 `releases/latest` 拿 tag → 按 `uname -m` 选 `arm64` / `amd64` 包
@@ -271,14 +275,14 @@ honkloom-update
 （写 `honkloom.new` 再 `mv`）→ 起服务。
 
 ```sh
-honkloom-update --check   # 只报版本，不动文件
-honkloom-update --force   # 版本相同也重装
+honk-update honkloom --check   # 只报版本，不动文件
+honk-update honkloom --force   # 版本相同也重装
 ```
 
 所有网络请求都带超时和重试，不会无声卡住。GitHub 直连不通时：
 
 ```sh
-GH_PROXY=https://ghfast.top/ honkloom-update
+GH_PROXY=https://ghfast.top/ honk-update honkloom
 ```
 
 固件内置的版本仍由本仓库 `files/usr/bin/honkloom` 决定；在线更新写进 overlay，
