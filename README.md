@@ -10,6 +10,7 @@ owrt-como/                     # 仓库根 = 包目录（UPDATE_PACKAGE 克隆�
 ├── Makefile
 ├── README.md
 └── files/                     # 这里的路径 = 固件里的绝对路径
+    ├── lib/upgrade/keep.d/owrt-como   # sysupgrade 保留 /etc/honk、/etc/honkloom
     ├── etc/
     │   ├── apk/
     │   │   ├── keys/
@@ -103,6 +104,20 @@ apk add --no-network --allow-untrusted /usr/share/owrt-como/apk/*.apk
 才会启动；2026.12.04 起 `initialized` 不再是前置条件，未初始化时会自动适配 LAN 并写回配置。
 
 ### 配置保护（升级不丢配置）
+
+sysupgrade 默认只保留 **conffiles** 和 `/etc/sysupgrade.conf`、`/lib/upgrade/keep.d/*`
+里列出的路径，其余 overlay 文件全部丢弃。`/etc/honk` 下的几个文件是包的 conffile
+（能留下），但 `/etc/honkloom`（HonkLoom 的 state）不是，默认会被清掉。
+
+所以本包额外放了 `/lib/upgrade/keep.d/owrt-como`：
+
+```
+/etc/honk
+/etc/honkloom
+/etc/config/honk
+```
+
+让这两个目录整体跨 sysupgrade 保留。
 
 `99-honk` 在装包前后做了三件事：
 

@@ -1,0 +1,4 @@
+# owrt-como: 让这些目录在 sysupgrade 时被保留
+/etc/honk
+/etc/honkloom
+/etc/config/honk
