@@ -6,7 +6,7 @@
 #   honk-update honkloom      只更新 HonkLoom 面板
 #   honk-update all           两个都更新
 #   honk-update --check       只报版本，不动文件
-#   honk-update --force       HonkLoom 版本相同也重装
+#   honk-update --force       版本相同也重装（honk 套装与 HonkLoom 都生效）
 #
 # GitHub 直连不通时加加速前缀（只影响 HonkLoom 那部分）：
 #   GH_PROXY=https://ghfast.top/ honk-update honkloom
@@ -35,13 +35,22 @@ usage() {
   honkloom   更新 HonkLoom 面板
   all        两个都更新（不带参数时的默认）
   --check    只检查版本，不下载不安装
-  --force    HonkLoom 版本相同也重新安装
+  --force    版本相同也重新安装（两个对象都生效）
 
 环境变量：GH_PROXY=https://<加速站>/   给 HonkLoom 的 GitHub 请求套前缀
 EOF
 }
 
 # ---------- honk 套装 ----------
+
+installed_ver() {
+	apk info -v "$1" 2>/dev/null | head -1 | sed "s/^$1-//"
+}
+
+# 从清单文件名解析版本：honk-2026.12.04.3-r1.apk -> 2026.12.04.3-r1
+manifest_ver() {
+	manifest_field "$1" | sed "s/^$1-//; s/\.apk$//"
+}
 
 fetch_manifest() {
 	curl -fsSL --connect-timeout 10 --retry 2 --retry-delay 2 --max-time 60 \
@@ -53,7 +62,10 @@ manifest_field() {
 }
 
 update_honk() {
-	local pkg file want got apk_opts rc
+	local pkg file want got apk_opts rc cur new todo files
+
+	todo=""
+	files=""
 
 	log "== honk 套装 =="
 	if ! fetch_manifest; then
@@ -61,19 +73,37 @@ update_honk() {
 		return 1
 	fi
 
+	for pkg in honk luci-app-honk; do
+		file=$(manifest_field "$pkg")
+		[ -n "$file" ] || { echo "清单里没有 $pkg"; return 1; }
+		cur=$(installed_ver "$pkg")
+		new=$(manifest_ver "$pkg")
+		if [ -n "$cur" ] && [ "$cur" = "$new" ]; then
+			if [ "$FORCE" -eq 0 ]; then
+				log "$pkg 已是最新：$cur"
+			else
+				log "$pkg 已是 ${cur}，按 --force 重装"
+				todo="$todo $pkg"
+			fi
+		else
+			log "${pkg}：${cur:-未安装} -> $new"
+			todo="$todo $pkg"
+		fi
+	done
+
+	if [ -z "$todo" ]; then
+		echo "honk 套装已是最新（要重装加 --force）"
+		return 0
+	fi
 	if [ "$CHECK_ONLY" -eq 1 ]; then
-		for pkg in honk luci-app-honk; do
-			file=$(manifest_field "$pkg")
-			got=$(apk info -v "$pkg" 2>/dev/null | head -1)
-			echo "  $pkg: 已装 ${got:-未安装} | 源里 $file"
-		done
+		echo "可更新：${todo# }"
 		return 0
 	fi
 
-	for pkg in honk luci-app-honk; do
+	for pkg in $todo; do
 		file=$(manifest_field "$pkg")
 		want=$(manifest_field "${pkg}_sha256")
-		[ -n "$file" ] && [ -n "$want" ] || { echo "清单里没有 $pkg"; return 1; }
+		[ -n "$want" ] || { echo "清单里没有 ${pkg}_sha256"; return 1; }
 		log "下载 $file (单包最大等 10 分钟)"
 		if ! curl -fsSL --connect-timeout 10 --retry 2 --retry-delay 2 --max-time 600 \
 			-o "$TMP/$file" "$HONK_BASE/$file"; then
@@ -83,6 +113,7 @@ update_honk() {
 		got=$(sha256sum "$TMP/$file" | cut -d' ' -f1)
 		[ "$got" = "$want" ] || { echo "$file SHA256 不匹配，放弃"; return 1; }
 		log "校验通过：$file"
+		files="$files $TMP/$file"
 	done
 
 	# 本地 apk 安装会在 world 里留下版本锁定（honk><…），先解除才能升级
@@ -98,9 +129,9 @@ update_honk() {
 	log "安装（最多等 5 分钟）..."
 	rc=0
 	if command -v timeout >/dev/null 2>&1; then
-		timeout 300 apk add $apk_opts "$TMP"/honk-*.apk "$TMP"/luci-app-honk-*.apk || rc=$?
+		timeout 300 apk add $apk_opts $files || rc=$?
 	else
-		apk add $apk_opts "$TMP"/honk-*.apk "$TMP"/luci-app-honk-*.apk || rc=$?
+		apk add $apk_opts $files || rc=$?
 	fi
 	if [ "$rc" -eq 124 ] || [ "$rc" -eq 143 ]; then
 		echo "apk 超时 —— 通常是等锁或连源：ps w | grep -E '[a]pk'; killall apk 后重试"
