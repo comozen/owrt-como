@@ -28,11 +28,24 @@ if [ -x /usr/bin/honk-core ] && [ ! -e /usr/share/honk/control.sh ]; then
 	LEGACY=1
 	/etc/init.d/honk stop >/dev/null 2>&1
 	rm -rf /etc/honk.pre-kenzok8 /etc/config/honk.pre-kenzok8
-	[ -d /etc/honk ] && cp -a /etc/honk /etc/honk.pre-kenzok8 2>/dev/null
-	[ -f /etc/config/honk ] && cp -a /etc/config/honk /etc/config/honk.pre-kenzok8 2>/dev/null
+	[ -d /etc/honk ] && { cp -a /etc/honk /etc/honk.pre-kenzok8 || LEGACY=0; }
+	[ -f /etc/config/honk ] && cp -a /etc/config/honk /etc/config/honk.pre-kenzok8
+	# 备份没成功就别删，宁可让 apk 报冲突也不要丢配置
+	[ "$LEGACY" = 1 ] || { logger -t owrt-como "honk legacy backup failed, skip migration"; exit 0; }
 	apk del honk luci-app-honk luci-lib-daeuniverse \
 		luci-i18n-daeuniverse-zh-cn vmlinux-btf-builtin >/dev/null 2>&1
 	rm -rf /etc/honk /etc/config/honk
+fi
+
+# 升级前留一份配置：apk 3 上的 conffile 保护不总是生效，包内默认文件可能
+# 直接覆盖用户改过的 config.dae（表现就是"配置被清空"）。
+BACKUP=/etc/honk.pre-update
+HAD_CONFIG=0
+if [ -f /etc/honk/config.dae ] && [ ! -L /etc/honk/config.dae ]; then
+	rm -rf "$BACKUP"
+	if cp -a /etc/honk "$BACKUP" 2>/dev/null; then
+		HAD_CONFIG=1
+	fi
 fi
 
 if apk add --no-network --allow-untrusted "$@" >/tmp/honk-install.log 2>&1; then
@@ -41,6 +54,16 @@ if apk add --no-network --allow-untrusted "$@" >/tmp/honk-install.log 2>&1; then
 		/etc/uci-defaults/90-honk >/dev/null 2>&1
 		rm -f /etc/uci-defaults/90-honk
 	fi
+
+	# 装完发现配置被换成了包内默认文件，而升级前那份里有 node 块 → 回滚配置
+	if [ "$HAD_CONFIG" = 1 ] && [ -f "$BACKUP/config.dae" ] &&
+		[ -f /usr/share/honk/default-config.dae ] &&
+		cmp -s /etc/honk/config.dae /usr/share/honk/default-config.dae &&
+		grep -q '^[[:space:]]*node[[:space:]]*{' "$BACKUP/config.dae"; then
+		cp -a "$BACKUP"/. /etc/honk/ 2>/dev/null
+		logger -t owrt-como "honk config was replaced by package default; restored $BACKUP"
+	fi
+
 	logger -t owrt-como "honk installed from bundled apk (legacy=$LEGACY)"
 	rm -f /tmp/honk-install.log
 else
