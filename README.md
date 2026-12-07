@@ -148,7 +148,7 @@ CONFIG_PACKAGE_ucode-mod-socket=y
 honk-update honk
 ```
 
-它不经过软件源：读子源的 `manifest-honk.txt`，先和 `apk info -v` 里的已装版本比对，
+它不经过软件源：读子源的 `manifest-honk.txt`，先和 `apk list --installed` 里的已装版本比对，
 **已是最新就直接退出**；需要更新时按清单里的 SHA256 下载对应 apk 校验，
 再 `apk add --allow-untrusted --no-network` 本地安装，安装前会先清掉
 `/etc/apk/world` 里的版本锁定。
