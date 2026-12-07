@@ -9,6 +9,10 @@
 # coreutils-stat / curl / ucode-mod-socket 必须已编进固件，
 # 否则 apk add --no-network 会因依赖缺失整体失败。
 #
+# 用户配置保护：装包前把 /etc/honk 与 /etc/config/honk 备份到
+# /root/honk-backup/<时间戳>/（保留最近 3 份），装完再整份还原。
+# 这样无论 apk 是否遵循 conffile、是否降级/重装，配置都不会丢。
+#
 # 失败时保留日志 /tmp/honk-install.log，脚本本身仍返回 0，
 # 避免每次开机反复执行；需要重试时可手动执行：
 #   apk add --no-network --allow-untrusted /usr/share/owrt-como/apk/*.apk
@@ -20,6 +24,41 @@ DIR=/usr/share/owrt-como/apk
 
 set -- "$DIR"/*.apk
 [ -e "$1" ] || exit 0
+
+BACKUP_ROOT=/root/honk-backup
+STAMP=$(date +%Y%m%d-%H%M)
+SNAP=""
+
+# 备份用户配置（只在真的存在配置时做）
+backup_config() {
+	[ -f /etc/honk/config.dae ] && [ ! -L /etc/honk/config.dae ] || return 0
+	SNAP="$BACKUP_ROOT/$STAMP"
+	mkdir -p "$SNAP" || { SNAP=""; return 0; }
+	cp -a /etc/honk "$SNAP/honk" 2>/dev/null || { SNAP=""; return 0; }
+	[ -f /etc/config/honk ] && cp -a /etc/config/honk "$SNAP/honk.uci" 2>/dev/null
+	# 只留最近 3 份
+	i=0
+	for d in $(ls -1dt "$BACKUP_ROOT"/*/ 2>/dev/null); do
+		i=$((i + 1))
+		[ "$i" -gt 3 ] && rm -rf "$d"
+	done
+	return 0
+}
+
+restore_config() {
+	[ -n "$SNAP" ] || return 0
+	[ -f "$SNAP/honk/config.dae" ] || return 0
+	cp -a "$SNAP/honk/." /etc/honk/ 2>/dev/null
+	chmod 0600 /etc/honk/config.dae /etc/honk/secrets.dae /etc/honk/system.dae 2>/dev/null
+	if [ -f "$SNAP/honk.uci" ]; then
+		cp -a "$SNAP/honk.uci" /etc/config/honk 2>/dev/null
+	fi
+	if /usr/bin/honk-core config validate --config /etc/honk/config.dae >/dev/null 2>&1; then
+		logger -t owrt-como "honk config restored from $SNAP (validate ok)"
+	else
+		logger -t owrt-como "honk config restored from $SNAP, but validate failed - check manually"
+	fi
+}
 
 LEGACY=0
 # 旧固件装的是官方 daeuniverse 包（没有 /usr/share/honk/control.sh）。
@@ -37,16 +76,7 @@ if [ -x /usr/bin/honk-core ] && [ ! -e /usr/share/honk/control.sh ]; then
 	rm -rf /etc/honk /etc/config/honk
 fi
 
-# 升级前留一份配置：apk 3 上的 conffile 保护不总是生效，包内默认文件可能
-# 直接覆盖用户改过的 config.dae（表现就是"配置被清空"）。
-BACKUP=/etc/honk.pre-update
-HAD_CONFIG=0
-if [ -f /etc/honk/config.dae ] && [ ! -L /etc/honk/config.dae ]; then
-	rm -rf "$BACKUP"
-	if cp -a /etc/honk "$BACKUP" 2>/dev/null; then
-		HAD_CONFIG=1
-	fi
-fi
+backup_config
 
 if apk add --no-network --allow-untrusted "$@" >/tmp/honk-install.log 2>&1; then
 	# 开机时才装的包不会自动执行自己的 uci-defaults，手动补一次（启用 init 脚本）
@@ -55,16 +85,9 @@ if apk add --no-network --allow-untrusted "$@" >/tmp/honk-install.log 2>&1; then
 		rm -f /etc/uci-defaults/90-honk
 	fi
 
-	# 装完发现配置被换成了包内默认文件，而升级前那份里有 node 块 → 回滚配置
-	if [ "$HAD_CONFIG" = 1 ] && [ -f "$BACKUP/config.dae" ] &&
-		[ -f /usr/share/honk/default-config.dae ] &&
-		cmp -s /etc/honk/config.dae /usr/share/honk/default-config.dae &&
-		grep -q '^[[:space:]]*node[[:space:]]*{' "$BACKUP/config.dae"; then
-		cp -a "$BACKUP"/. /etc/honk/ 2>/dev/null
-		logger -t owrt-como "honk config was replaced by package default; restored $BACKUP"
-	fi
+	restore_config
 
-	logger -t owrt-como "honk installed from bundled apk (legacy=$LEGACY)"
+	logger -t owrt-como "honk installed from bundled apk (legacy=$LEGACY, backup=${SNAP:-none})"
 	rm -f /tmp/honk-install.log
 else
 	logger -t owrt-como "honk install failed, see /tmp/honk-install.log"

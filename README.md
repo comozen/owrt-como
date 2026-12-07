@@ -102,6 +102,27 @@ apk add --no-network --allow-untrusted /usr/share/owrt-como/apk/*.apk
 装完执行一次包自带的 `90-honk`（启用 init 脚本）。服务本身还要 `honk.main.enabled=1`
 才会启动；2026.12.04 起 `initialized` 不再是前置条件，未初始化时会自动适配 LAN 并写回配置。
 
+### 配置保护（升级不丢配置）
+
+`99-honk` 在装包前后做了三件事：
+
+1. **装之前**把 `/etc/honk` 和 `/etc/config/honk` 备份到
+   `/root/honk-backup/<时间戳>/`（`honk/` + `honk.uci`），只保留最近 3 份
+2. 装完把备份**整份还原**回去，再用 `honk-core config validate` 校验并写日志
+3. 旧版官方包的迁移分支里，备份失败就**不删**原目录，宁可 apk 报冲突
+
+这样无论 apk 是否遵守 conffile、是升级还是降级重装，`config.dae` 都不会被包内模板顶掉。
+
+查看备份：
+
+```sh
+ls -l /root/honk-backup/
+logread | grep owrt-como
+```
+
+> 注意：这层保护只管**固件升级**。HonkLoom 面板的「应用」会按它自己的
+> `state.json` 整份重写 `config.dae`，那条路径固件管不到 —— 所以配置只用一个面板管。
+
 ### 必须编进固件的依赖
 
 `Config/PRIVATE.txt` 需要包含（`kmod` / BTF / Geo 那几条沿用原来的）：
