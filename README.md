@@ -203,6 +203,18 @@ WARNING: ... packages.adb: UNTRUSTED signature
 需要升级时用 `honk-update`，它自己带 `--allow-untrusted`。等上游把签名修好，
 把 `@dllkids` 那行加回 `repositories.d` 即可恢复在线升级。
 
+另外 `/etc/uci-defaults/98-honk-feed-clean` 会在首次开机时**自动清理**：把
+`/etc/apk/repositories` 和 `repositories.d/*.list` 里指向 `down.dllkids.xyz` 的行删掉
+（文件因此变空就删文件，别的源不动），并记一条日志：
+
+```sh
+logread | grep owrt-como
+# removed dllkids feed entries (index signature untrusted)
+```
+
+这样即使之前跑过 `openwrt-feed-setup.sh`，刷一次固件后那个源也会消失，
+LuCI「软件包」不再报 UNTRUSTED，也不会再出现 `27.x` 的伪版本号。
+
 ### 版本维护
 
 - **构建时**：CI 的 `Scripts/Packages.sh` 从 dllkids 的 honk 子源拉

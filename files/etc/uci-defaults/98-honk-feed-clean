@@ -1,0 +1,29 @@
+#!/bin/sh
+# 移除第三方 dllkids 软件源
+#
+# 那个源的 packages.adb 验签失败（和它自己公布的 dllkids-feed.pub.pem 对不上），
+# 留着只会让 LuCI「软件包」每次刷新都报 UNTRUSTED，并混进 27.x 这种伪版本号。
+# 固件本身不依赖它：honk 套装与 HonkLoom 的更新都走 honk-update（直连 + SHA256）。
+#
+# 只删指向 down.dllkids.xyz 的行；文件因此变空才删文件，不动别的源。
+
+CHANGED=0
+for f in /etc/apk/repositories /etc/apk/repositories.d/*.list; do
+	[ -f "$f" ] || continue
+	grep -q 'down\.dllkids\.xyz' "$f" 2>/dev/null || continue
+
+	# grep -v 在没有输出行时返回 1，这里不判返回值，只看结果文件
+	grep -v 'down\.dllkids\.xyz' "$f" > "$f.tmp" 2>/dev/null
+	if [ -s "$f.tmp" ]; then
+		mv -f "$f.tmp" "$f"
+	else
+		rm -f "$f.tmp" "$f"
+	fi
+	CHANGED=1
+done
+
+if [ "$CHANGED" = 1 ]; then
+	logger -t owrt-como "removed dllkids feed entries (index signature untrusted)"
+fi
+
+exit 0
