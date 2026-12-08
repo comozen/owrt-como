@@ -18,19 +18,11 @@ owrt-como/                     # 仓库根 = 包目录（UPDATE_PACKAGE 克隆�
     │   │   │   └── dllkids-feed.pub.pem
     │   │   └── repositories.d/
     │   │       └── vantage.list
-    │   ├── init.d/
-    │   │   └── honkloom        # HonkLoom 服务
-    │   ├── rc.d/
-    │   │   └── S96honkloom -> ../init.d/honkloom
     │   └── uci-defaults/
     │       ├── 98-honk-feed-clean  # 只清聚合源，保留子源
-    │       └── 99-honk             # 离线装包 + 配置备份/还原
-    ├── usr/
-    │   ├── bin/honkloom        # 7.3 MB 静态二进制
-    │   ├── share/luci/menu.d/luci-app-honkloom.json
-    │   ├── share/rpcd/acl.d/luci-app-honkloom.json
-    │   └── share/owrt-como/apk/   # 随固件分发的离线 apk
-    └── www/luci-static/resources/view/honkloom/panel.js
+    │       └── 99-honk             # 首次开机离线装包
+    └── usr/share/owrt-como/apk/    # 三个离线 apk：
+                                    #   honk、luci-app-honk、honkloom
 ```
 
 - `files/etc/apk/keys/vantage-signing.pem`：vantage 主题的 apk 签名公钥
@@ -264,29 +256,27 @@ wget -qO- https://down.dllkids.xyz/openwrt-feed/openwrt-feed-setup.sh | sh -s ho
   CI 里的下载地址和子源 URL。
 - honk 与 dae 不能同时运行。
 
-## HonkLoom（独立面板，已内置）
+## HonkLoom（独立面板，随固件安装）
 
-固件自带 [HonkLoom](https://github.com/kenzok8/HonkLoom) v0.4.0 的 arm64 二进制，
-不联网、不装包，开机即用。
+固件里带了 HonkLoom v0.4.0 的 **OpenWrt apk**（aarch64_cortex-a53），
+首次开机由 `99-honk` 离线安装，不联网、不需要额外操作。
 
 | 项 | 值 |
 | :--- | :--- |
-| 二进制 | `/usr/bin/honkloom`（6.8 MB，Go 静态链接，aarch64） |
-| SHA256 | `e4ad0038db5186eb69833fe9c0bd817e70651a9231f61e742c3cf70cc1d749b8` |
+| 安装包 | `honkloom_0.4.0-r1_openwrt-25.12_aarch64_cortex-a53.apk`（3.0 MB） |
+| SHA256 | `10c28927b89c801bb9a463e8811c767341ad0a0b56cb85924b46b968455dfbf1` |
 | 服务 | `/etc/init.d/honkloom`，开机自启（`/etc/rc.d/S96honkloom`） |
 | 监听 | `0.0.0.0:2027` |
 | 状态 | `/etc/honkloom/state.json` |
 | 目标配置 | `/etc/honk/config.dae`、核心 `/usr/bin/honk-core` |
-| Geo | `/usr/share/v2ray`（honkloom 默认 `-assets`） |
 | 菜单 | LuCI「服务 → HonkLoom」，iframe 内嵌 `:2027` |
 
-来源：`honkloom_0.4.0_linux_arm64.tar.gz`（上游 `SHA256SUMS` 里的
-`bca573decef7673c9809e15ba09934669559f14a4e95504cb1cbc4f01b748ff6`），只取其中的
-`honkloom` 单文件，`honk-core` / geo 不重复打包。
-
-> 上游发布的 OpenWrt apk 是 `aarch64_generic`，和本固件的 `aarch64_cortex-a53`
-> 不是同一个架构标签，`apk add` 会直接判 `uninstallable`。所以这里取通用 Linux 的
-> tar.gz 换成文件分发，绕开包管理器的架构校验。
+> 早期版本这里是"解包 tar.gz、直接铺文件"，会导致 apk 想升级时撞
+> `trying to overwrite ... owned by owrt-como`。改成离线 apk 安装后，
+> 文件归 `honkloom` 包所有，`apk add -u honkloom` 才能正常工作。
+>
+> 0.4.0 起上游按 7 个架构出包（含 a53/a72/a76），并自带
+> `/lib/upgrade/keep.d/honkloom`，与本仓库的 `keep.d` 双保险。
 
 ### 服务启动条件
 

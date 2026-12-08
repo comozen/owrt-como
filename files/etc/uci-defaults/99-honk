@@ -46,7 +46,8 @@ if apk add --no-network --allow-untrusted "$@" >/tmp/honk-install.log 2>&1; then
 
 	# 本地文件安装会在 world 里留下按哈希的锁定（honk><Q1…），
 	# 解除后以后才能用 apk add -u 从子源升级
-	sed -i 's/^honk>.*/honk/; s/^luci-app-honk>.*/luci-app-honk/' /etc/apk/world 2>/dev/null || true
+	sed -i 's/^honk>.*/honk/; s/^luci-app-honk>.*/luci-app-honk/; s/^honkloom>.*/honkloom/' \
+		/etc/apk/world 2>/dev/null || true
 
 	logger -t owrt-como "honk installed from bundled apk (legacy=$LEGACY)"
 	rm -f /tmp/honk-install.log
