@@ -1,19 +1,21 @@
 #!/bin/sh
-# 移除第三方 dllkids 软件源
+# 清理 dllkids 的「聚合源」，保留 honk / honkloom 子源
 #
-# 那个源的 packages.adb 验签失败（和它自己公布的 dllkids-feed.pub.pem 对不上），
-# 留着只会让 LuCI「软件包」每次刷新都报 UNTRUSTED，并混进 27.x 这种伪版本号。
-# 固件本身不依赖它：honk 套装与 HonkLoom 的更新都走 honk-update（直连 + SHA256）。
+# 背景：
+# - 上游已修好索引签名（honk、honkloom 子源都能正常验签），子源继续可用
+# - 但聚合源 openwrt-feed/<ver>/<arch>/ 里有 742 个包，版本号是 27.x
+#   （构建时钟停在 2027），会把官方包全标成"可升级"，只剩干扰
 #
-# 只删指向 down.dllkids.xyz 的行；文件因此变空才删文件，不动别的源。
+# 所以只删形如 openwrt-feed/25.12/<arch>/packages.adb 的聚合源行，
+# 不动 openwrt-feed/honk/... 与 openwrt-feed/honkloom/...。
 
 CHANGED=0
 for f in /etc/apk/repositories /etc/apk/repositories.d/*.list; do
 	[ -f "$f" ] || continue
-	grep -q 'down\.dllkids\.xyz' "$f" 2>/dev/null || continue
+	grep -qE 'down\.dllkids\.xyz/openwrt-feed/[0-9]' "$f" 2>/dev/null || continue
 
-	# grep -v 在没有输出行时返回 1，这里不判返回值，只看结果文件
-	grep -v 'down\.dllkids\.xyz' "$f" > "$f.tmp" 2>/dev/null
+	# grep -v 无输出时返回 1，这里不判返回值，只看结果文件
+	grep -vE 'down\.dllkids\.xyz/openwrt-feed/[0-9]' "$f" > "$f.tmp" 2>/dev/null
 	if [ -s "$f.tmp" ]; then
 		mv -f "$f.tmp" "$f"
 	else
@@ -23,7 +25,7 @@ for f in /etc/apk/repositories /etc/apk/repositories.d/*.list; do
 done
 
 if [ "$CHANGED" = 1 ]; then
-	logger -t owrt-como "removed dllkids feed entries (index signature untrusted)"
+	logger -t owrt-como "removed dllkids aggregate feed (27.x pseudo-versions)"
 fi
 
 exit 0

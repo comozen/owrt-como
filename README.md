@@ -189,31 +189,44 @@ honk-update honk
 再 `apk add --allow-untrusted --no-network` 本地安装，安装前会先清掉
 `/etc/apk/world` 里的版本锁定。
 
-### 为什么不挂 dllkids 源
+### dllkids 源：子源可用，聚合源不挂
 
-dllkids 的 honk 子源索引签名对不上它自己发布的 `keys/dllkids-feed.pub.pem`
-（上游安装脚本里也写了"仓库正在过渡到稳定 key 期间"，失败就回落 `--allow-untrusted`）。
-挂在 `repositories.d` 里的后果是：LuCI「软件包」每次刷新都报
+上游（HonkLoom v0.4.0 起）已经修好了索引签名，`honk` 和 `honkloom` 两个子源都能正常验签，
+`openwrt-feed-setup.sh` 也支持只挂子源：
 
+```sh
+# 只挂 honkloom 子源（约 1 个包，体积最小）
+wget -qO- https://down.dllkids.xyz/openwrt-feed/openwrt-feed-setup.sh | sh -s honkloom
+
+# 只挂 honk 子源
+wget -qO- https://down.dllkids.xyz/openwrt-feed/openwrt-feed-setup.sh | sh -s honk
 ```
-WARNING: ... packages.adb: UNTRUSTED signature
+
+但**全量聚合源仍然不建议挂**：`openwrt-feed/25.12/<arch>/` 里有几百个包，版本号是
+`27.x`（构建时钟停在 2027），在版本比较里永远大于官方版本，会让 LuCI「软件包」
+满屏提示"可升级"，`apk upgrade` 也可能用社区构建顶掉官方包。
+
+所以 `/etc/uci-defaults/98-honk-feed-clean` 只做一件事：**删掉聚合源那一行**，
+保留子源：
+
+```sh
+# 被删掉的（聚合源）
+https://down.dllkids.xyz/openwrt-feed/25.12/aarch64_cortex-a53/packages.adb
+
+# 保留的（子源）
+https://down.dllkids.xyz/openwrt-feed/honk/25.12/aarch64_cortex-a53/packages.adb
+https://down.dllkids.xyz/openwrt-feed/honkloom/25.12/aarch64_cortex-a53/packages.adb
 ```
 
-而且从该源装包也全被拒。固件本身是离线打包安装的，不需要这个源，所以干脆不挂：
-需要升级时用 `honk-update`，它自己带 `--allow-untrusted`。等上游把签名修好，
-把 `@dllkids` 那行加回 `repositories.d` 即可恢复在线升级。
-
-另外 `/etc/uci-defaults/98-honk-feed-clean` 会在首次开机时**自动清理**：把
-`/etc/apk/repositories` 和 `repositories.d/*.list` 里指向 `down.dllkids.xyz` 的行删掉
-（文件因此变空就删文件，别的源不动），并记一条日志：
+日志：
 
 ```sh
 logread | grep owrt-como
-# removed dllkids feed entries (index signature untrusted)
+# removed dllkids aggregate feed (27.x pseudo-versions)
 ```
 
-这样即使之前跑过 `openwrt-feed-setup.sh`，刷一次固件后那个源也会消失，
-LuCI「软件包」不再报 UNTRUSTED，也不会再出现 `27.x` 的伪版本号。
+固件本身仍不预置任何 dllkids 源：离线装包 + `honk-update` 已经够用；
+想用 apk 原生更新（比如 `apk upgrade honkloom`）时，再按需只挂对应子源。
 
 ### 版本维护
 
@@ -260,13 +273,13 @@ honk-update --check     # 只报版本：honk 已装 vs 源里，HonkLoom 当前
 
 ## HonkLoom（独立面板，已内置）
 
-固件自带 [HonkLoom](https://github.com/kenzok8/HonkLoom) v0.3.0 的 arm64 二进制，
+固件自带 [HonkLoom](https://github.com/kenzok8/HonkLoom) v0.4.0 的 arm64 二进制，
 不联网、不装包，开机即用。
 
 | 项 | 值 |
 | :--- | :--- |
 | 二进制 | `/usr/bin/honkloom`（6.8 MB，Go 静态链接，aarch64） |
-| SHA256 | `40d05f6b800e0d99d6b2393db1cebbd8ec36564ec4aae72eae5e0f961518dd3c` |
+| SHA256 | `e4ad0038db5186eb69833fe9c0bd817e70651a9231f61e742c3cf70cc1d749b8` |
 | 服务 | `/etc/init.d/honkloom`，开机自启（`/etc/rc.d/S96honkloom`） |
 | 监听 | `0.0.0.0:2027` |
 | 状态 | `/etc/honkloom/state.json` |
@@ -274,8 +287,8 @@ honk-update --check     # 只报版本：honk 已装 vs 源里，HonkLoom 当前
 | Geo | `/usr/share/v2ray`（honkloom 默认 `-assets`） |
 | 菜单 | LuCI「服务 → HonkLoom」，iframe 内嵌 `:2027` |
 
-来源：`honkloom_0.3.0_linux_arm64.tar.gz`（上游 `SHA256SUMS` 里的
-`b27ae5a5555719866623521b5035df2825f66ad99036063e68895a195d654915`），只取其中的
+来源：`honkloom_0.4.0_linux_arm64.tar.gz`（上游 `SHA256SUMS` 里的
+`bca573decef7673c9809e15ba09934669559f14a4e95504cb1cbc4f01b748ff6`），只取其中的
 `honkloom` 单文件，`honk-core` / geo 不重复打包。
 
 > 上游发布的 OpenWrt apk 是 `aarch64_generic`，和本固件的 `aarch64_cortex-a53`
