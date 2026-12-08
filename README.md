@@ -21,8 +21,9 @@ owrt-como/                     # 仓库根 = 包目录（UPDATE_PACKAGE 克隆�
     │   └── uci-defaults/
     │       ├── 98-honk-feed-clean  # 只清聚合源，保留子源
     │       └── 99-honk             # 首次开机离线装包
-    └── usr/share/owrt-como/apk/    # 三个离线 apk：
-                                    #   honk、luci-app-honk、honkloom
+    └── usr/share/owrt-como/
+        ├── apk/                    # 三个离线 apk：honk、luci-app-honk、honkloom
+        └── build-info              # CI 构建时写入实际提交，便于核对固件版本
 ```
 
 - `files/etc/apk/keys/vantage-signing.pem`：vantage 主题的 apk 签名公钥
@@ -230,6 +231,15 @@ logread | grep owrt-como
 ls -l /etc/apk/keys/vantage-signing.pem /etc/apk/keys/dllkids-feed.pub.pem
 apk update        # 不应再出现 dllkids 的 UNTRUSTED 警告
 ```
+
+另外可以确认这版固件对应的提交：
+
+```sh
+cat /usr/share/owrt-como/build-info
+# 例如：b9ba3fc 2026-12-08 11:18:11 +0800
+```
+
+CI 在克隆本仓库后会把 `git log -1` 的结果写进这个文件，排查"固件里为什么没有某个改动"时先看它。
 
 ## 在线更新一览
 
