@@ -23,10 +23,10 @@ owrt-como/                     # 仓库根 = 包目录（UPDATE_PACKAGE 克隆�
     │   ├── rc.d/
     │   │   └── S96honkloom -> ../init.d/honkloom
     │   └── uci-defaults/
-    │       └── 99-honk
+    │       ├── 98-honk-feed-clean  # 只清聚合源，保留子源
+    │       └── 99-honk             # 离线装包 + 配置备份/还原
     ├── usr/
-    │   ├── bin/honkloom        # 6.8 MB 静态二进制
-    │   ├── sbin/honk-update       # 合并后的更新入口
+    │   ├── bin/honkloom        # 7.3 MB 静态二进制
     │   ├── share/luci/menu.d/luci-app-honkloom.json
     │   ├── share/rpcd/acl.d/luci-app-honkloom.json
     │   └── share/owrt-como/apk/   # 随固件分发的离线 apk
@@ -178,16 +178,23 @@ CONFIG_PACKAGE_ucode-mod-socket=y
   旧的 `node { }` 块可以从 `/etc/honk.pre-kenzok8/config.dae` 里手工抄。
 - 若 sysupgrade 保留分区后仍显示旧菜单，先 `apk del honk luci-app-honk` 再重启。
 
-### 手动更新
+### 更新
+
+挂上 honk 子源后走 apk：
 
 ```sh
-honk-update honk
+wget -qO- https://down.dllkids.xyz/openwrt-feed/openwrt-feed-setup.sh | sh -s honk
+apk update
+apk add -u honk luci-app-honk
 ```
 
-它不经过软件源：读子源的 `manifest-honk.txt`，先和 `apk list --installed` 里的已装版本比对，
-**已是最新就直接退出**；需要更新时按清单里的 SHA256 下载对应 apk 校验，
-再 `apk add --allow-untrusted --no-network` 本地安装，安装前会先清掉
-`/etc/apk/world` 里的版本锁定。
+`99-honk` 在首次装包时会清掉 world 里的本地哈希锁定（`honk><Q1…`），
+所以这里能直接 `-u` 升级。如果你是从更早的固件一路升级上来、从没刷过含这段逻辑的版本，
+先手动清一次：
+
+```sh
+sed -i 's/^honk>.*/honk/; s/^luci-app-honk>.*/luci-app-honk/' /etc/apk/world
+```
 
 ### dllkids 源：子源可用，聚合源不挂
 
@@ -225,7 +232,7 @@ logread | grep owrt-como
 # removed dllkids aggregate feed (27.x pseudo-versions)
 ```
 
-固件本身仍不预置任何 dllkids 源：离线装包 + `honk-update` 已经够用；
+固件本身仍不预置任何 dllkids 源：离线装包已经够用；
 想用 apk 原生更新（比如 `apk upgrade honkloom`）时，再按需只挂对应子源。
 
 ### 版本维护
@@ -233,7 +240,7 @@ logread | grep owrt-como
 - **构建时**：CI 的 `Scripts/Packages.sh` 从 dllkids 的 honk 子源拉
   `manifest-honk.txt`、按里面的 SHA256 下载并校验两个 apk，覆盖本仓库里的
   `files/usr/share/owrt-como/apk/`（失败则保留仓库里的版本，不影响构建）。
-- **刷机后**：版本就是构建时那一刻的；想追新用 `honk-update`。
+- **刷机后**：版本就是构建时那一刻的；想追新就挂子源用 `apk add -u`。
 
 ## 验证
 
@@ -249,18 +256,16 @@ apk update        # 不应再出现 dllkids 的 UNTRUSTED 警告
 | 对象 | 命令 | 走什么 |
 | :--- | :--- | :--- |
 | 系统软件包 / vantage 主题 | LuCI「软件包」或 `apk add -u …` | 已配置的 apk 源 |
-| honk 套装（`honk` + `luci-app-honk`） | `honk-update honk` | dllkids honk 子源，manifest + SHA256 校验后本地安装 |
-| HonkLoom 面板 | `honk-update honkloom` | GitHub Releases，tar.gz + SHA256SUMS 校验 |
-| 两个一起 | `honk-update all` | 上面两条依次执行 |
+| honk 套装（`honk` + `luci-app-honk`） | `apk add -u honk luci-app-honk` | dllkids honk 子源 |
+| HonkLoom 面板 | `apk add -u honkloom` | dllkids honkloom 子源 |
 
-`honk-update` 装在 `/usr/sbin`（root 的 PATH 里），SSH 登录后任意目录直接敲。
-不带参数且是交互终端时会给一个 1/2/3 菜单；非交互（脚本、cron）默认等于 `all`。
+两个子源都不预置在固件里，用之前按需要挂：
 
 ```sh
-honk-update --check     # 只报版本：honk 已装 vs 源里，HonkLoom 当前 vs 最新
+wget -qO- https://down.dllkids.xyz/openwrt-feed/openwrt-feed-setup.sh | sh -s honk honkloom
 ```
 
-它们都不依赖 LuCI 的「软件包」页；那个页面只负责系统包。
+不要再跑不带参数的 `openwrt-feed-setup.sh`——那会挂上全量聚合源（见上一节）。
 
 ## 注意
 
@@ -268,7 +273,7 @@ honk-update --check     # 只报版本：honk 已装 vs 源里，HonkLoom 当前
 - 密钥只信任 anothaDev 签名的包，升级主题请定向执行：
   `apk add -u luci-theme-vantage`，不要全量 `apk upgrade`。
 - 仓库路径里的 `25.12` 对应 apk 3.x 固件；将来主干升级记得同步修改
-  `honk-update` 和 CI 里的下载地址。
+  CI 里的下载地址和子源 URL。
 - honk 与 dae 不能同时运行。
 
 ## HonkLoom（独立面板，已内置）
@@ -327,26 +332,22 @@ uci commit honk
 第一次进面板先设密码；不要把 2027 映射到公网。只想本机用就把 init 脚本里的
 `-listen` 改成 `127.0.0.1:2027`（此时 LuCI 的 iframe 页签用不了，走 SSH 隧道）。
 
-### 在线更新
+### 更新
+
+挂上 honkloom 子源后走 apk：
 
 ```sh
-honk-update honkloom
+wget -qO- https://down.dllkids.xyz/openwrt-feed/openwrt-feed-setup.sh | sh -s honkloom
+apk update
+apk add -u honkloom
 ```
 
-不经过 apk 源：问 `releases/latest` 拿 tag → 按 `uname -m` 选 `arm64` / `amd64` 包
-→ 用 `SHA256SUMS` 校验 → 解包后**先试跑**新二进制确认版本 → 停服务 → 原子替换
-（写 `honkloom.new` 再 `mv`）→ 起服务。
+v0.4.0 起 release 也按 7 个架构分别出包，想离线升级可以直接下对应架构的 apk：
 
 ```sh
-honk-update honkloom --check   # 只报版本，不动文件
-honk-update honkloom --force   # 版本相同也重装
+# 以 aarch64_cortex-a53 / 25.12 为例
+apk add --allow-untrusted ./honkloom_0.4.0-r1_openwrt-25.12_aarch64_cortex-a53.apk
 ```
 
-所有网络请求都带超时和重试，不会无声卡住。GitHub 直连不通时：
-
-```sh
-GH_PROXY=https://ghfast.top/ honk-update honkloom
-```
-
-固件内置的版本仍由本仓库 `files/usr/bin/honkloom` 决定；在线更新写进 overlay，
-sysupgrade 会保留，不会被内置版本盖回去。
+固件内置的二进制仍由 `files/usr/bin/honkloom` 决定；apk 装的版本会覆盖它，
+写进 overlay，sysupgrade 后仍保留（但 apk 数据库不保留，包管理关系需要重建）。
