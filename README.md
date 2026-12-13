@@ -108,9 +108,11 @@ sysupgrade 默认只保留 **conffiles** 和 `/etc/sysupgrade.conf`、`/lib/upgr
 /etc/honk
 /etc/honkloom
 /etc/config/honk
+/etc/apk/repositories.d/customfeeds.list
 ```
 
-让这两个目录整体跨 sysupgrade 保留。
+前三项让配置与面板状态跨 sysupgrade 保留；最后一项保留用户手动挂的 apk 源
+（`openwrt-feed-setup.sh` 写入的文件），避免每次刷机都要重挂。
 
 `99-honk` 只做两件事：离线安装随固件带的 apk、解除 world 里的本地哈希锁定。
 **不再做装前备份/装后还原**——如果升级时 apk 把这次安装当成全新安装并用包内模板
