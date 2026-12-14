@@ -3,6 +3,10 @@
 个人自定义文件包（OpenWrt / ImmortalWrt 25.12）。把 `files/` 下的内容原样安装进固件
 rootfs，不编译任何源码。
 
+honk / luci-app-honk / honkloom 已经不在这里打包了——它们由 buildroot 直接构建进镜像
+（见「构建集成」一节）。本仓库只提供：apk 公钥、vantage 源、sysupgrade 保留列表、
+开机清理聚合源的脚本、构建标记文件。
+
 ## 目录结构
 
 ```
@@ -10,7 +14,7 @@ owrt-como/                     # 仓库根 = 包目录（UPDATE_PACKAGE 克隆�
 ├── Makefile
 ├── README.md
 └── files/                     # 这里的路径 = 固件里的绝对路径
-    ├── lib/upgrade/keep.d/owrt-como   # sysupgrade 保留 /etc/honk、/etc/honkloom
+    ├── lib/upgrade/keep.d/owrt-como   # sysupgrade 保留 /etc/honk、/etc/honkloom 等
     ├── etc/
     │   ├── apk/
     │   │   ├── keys/
@@ -19,18 +23,15 @@ owrt-como/                     # 仓库根 = 包目录（UPDATE_PACKAGE 克隆�
     │   │   └── repositories.d/
     │   │       └── vantage.list
     │   └── uci-defaults/
-    │       ├── 98-honk-feed-clean  # 只清聚合源，保留子源
-    │       └── 99-honk             # 首次开机离线装包
+    │       └── 98-honk-feed-clean  # 只清聚合源，保留子源
     └── usr/share/owrt-como/
-        ├── apk/                    # 三个离线 apk：honk、luci-app-honk、honkloom
         └── build-info              # CI 构建时写入实际提交，便于核对固件版本
 ```
 
 - `files/etc/apk/keys/vantage-signing.pem`：vantage 主题的 apk 签名公钥
   （SHA256 `c8a6c83eeb49ca2407932fb5e95785776128cef87db75ebaea0fe4171eee2157`）
 - `files/etc/apk/repositories.d/vantage.list`：vantage 的 apk 仓库地址
-- `files/etc/apk/keys/dllkids-feed.pub.pem`：kenzok8（dllkids）源公布的公钥，ECDSA P-256 PEM。
-  目前**不挂源**，留作备用（见下面「为什么不挂 dllkids 源」）
+- `files/etc/apk/keys/dllkids-feed.pub.pem`：kenzok8（dllkids）源的公钥，留作备用
 
 ## 加新文件
 
@@ -46,22 +47,38 @@ files/usr/libexec/owrt-como/xxx.sh
 
 ## 构建集成（当前采用）
 
-CI 仓库 `comozen/OpenWRT-CI` 的 `Scripts/Packages.sh` 里已有：
+CI 仓库 `comozen/OpenWRT-CI` 的 `Scripts/Packages.sh` 里做了三件事：
 
 ```bash
 UPDATE_PACKAGE "owrt-como" "comozen/owrt-como" "main"
+
+# honk 套装：两个包目录都在 openwrt-honk 仓库根下
+UPDATE_PACKAGE "honk" "kenzok8/openwrt-honk" "main" "pkg" "honk luci-app-honk"
+
+# honkloom：包装在 deploy/openwrt，单独克隆后拷成 ./package/honkloom
 ```
 
-它会把本仓库 clone 到 `./package/owrt-como/`，包根目录的 Makefile 会被
-buildroot 直接识别为 `owrt-como` 包。
-
-`Config/PRIVATE.txt` 里已有：
+`Config/PRIVATE.txt` 里已打开：
 
 ```
 CONFIG_PACKAGE_owrt-como=y
+CONFIG_PACKAGE_honk=y
+CONFIG_PACKAGE_luci-app-honk=y
+CONFIG_PACKAGE_honkloom=y
 ```
 
-以后改包只需要 push 到本仓库，CI 每次构建都会重新 clone 最新提交。
+构建时的实际情况：
+
+| 包 | 构建方式 |
+| :--- | :--- |
+| `honk` | Makefile 从 `openwrt-honk` 的 GitHub release 下载预编译的 honk-core 归档（**不是**编 Rust/eBPF），再装控制脚本与默认配置 |
+| `luci-app-honk` | 下载 doona 压缩包 |
+| `honkloom` | v0.4.0 起 Makefile 改用 `golang-package.mk`，**从 Go 源码编译** |
+
+所以构建期需要能访问 GitHub（拉核心归档、doona、Go 源码），且 `feeds/packages`
+里的 `lang/golang` 要被包含。
+
+以后改 owrt-como 只需要 push 到本仓库，CI 每次构建都会重新 clone 最新提交。
 
 ## 备选：作为自定义 feed
 
@@ -77,24 +94,14 @@ UCI 布局都不一样，不能混装。
 
 | 组件 | 说明 |
 | :--- | :--- |
-| `honk` | 上游 `daeuniverse/honk` v0.1.0-beta.7 源码 + `config validate` 补丁（139 行），交叉编译成 aarch64 二进制；带 `/usr/share/honk/*.sh` 控制脚本、`system.dae` / `secrets.dae` 和 UCI 段 `honk.main` |
+| `honk` | 上游 `daeuniverse/honk` 核心 + `config validate` 补丁（139 行）交叉编译的二进制；带 `/usr/share/honk/*.sh` 控制脚本、`system.dae` / `secrets.dae` 和 UCI 段 `honk.main` |
 | `luci-app-honk` | 完整 LuCI 界面（概览 / 配置 / 日志 / 维护），中文内置；同时装 Doona 前端到 `/usr/share/doona` |
 
-- 版本：`honk-2026.12.04.3-r1`、`luci-app-honk-2026.12.04.3-r1`（跟着上游 tag 走）
+- 版本：跟着 `openwrt-honk` 的 main 分支走，包版本形如 `honk-2026.12.04.3-r1`；
+  核心版本看面板/日志里的 `honk-core vX`（当前 `v0.1.0-beta.7`）
 - 菜单：LuCI「服务 → Honk」，首次进入按面板提示启用（或 `uci set honk.main.enabled=1`）
 - Doona：`honk` 在 `127.0.0.1:9527` 提供，需要 SSH 隧道访问
   （`ssh -L 9527:127.0.0.1:9527 root@路由器`）
-
-### 离线打包与安装
-
-`files/usr/share/owrt-como/apk/` 里放两个 apk，首次开机由 `99-honk` 离线安装：
-
-```sh
-apk add --no-network --allow-untrusted /usr/share/owrt-como/apk/*.apk
-```
-
-装完执行一次包自带的 `90-honk`（启用 init 脚本）。服务本身还要 `honk.main.enabled=1`
-才会启动；2026.12.04 起 `initialized` 不再是前置条件，未初始化时会自动适配 LAN 并写回配置。
 
 ### 配置保留（sysupgrade）
 
@@ -113,10 +120,6 @@ sysupgrade 默认只保留 **conffiles** 和 `/etc/sysupgrade.conf`、`/lib/upgr
 
 前三项让配置与面板状态跨 sysupgrade 保留；最后一项保留用户手动挂的 apk 源
 （`openwrt-feed-setup.sh` 写入的文件），避免每次刷机都要重挂。
-
-`99-honk` 只做两件事：离线安装随固件带的 apk、解除 world 里的本地哈希锁定。
-**不再做装前备份/装后还原**——如果升级时 apk 把这次安装当成全新安装并用包内模板
-覆盖了 `config.dae`，需要自己从备份恢复（`/etc/honk.pre-kenzok8` 只在官方包迁移时生成）。
 
 > 注意：HonkLoom 面板的「应用」会按它自己的 `state.json` 整份重写 `config.dae`，
 > 那条路径和固件无关 —— 配置只用一个面板管。
@@ -149,17 +152,13 @@ CONFIG_PACKAGE_ucode-mod-socket=y
 `ip-full`（服务脚本启停接口）、`sqlite3-cli`（状态库完整性检查）、`usign`（更新清单验签）、
 `coreutils-stat`（`stat -c`）、`curl`（探测订阅 / 连通性）、`ucode-mod-socket`（节点测速）。
 
-`vmlinux-btf-builtin` 不再需要：内核已带 BTF，且 kenzok8 的包不依赖 `vmlinux-btf`。
-
 ### 从旧固件升级
 
-旧固件装的是官方 daeuniverse 包。`99-honk` 会检测到（`/usr/share/honk/control.sh`
-不存在即为官方版），自动停服务 → 备份 `/etc/honk` 到 `/etc/honk.pre-kenzok8`、
-`/etc/config/honk` 到 `/etc/config/honk.pre-kenzok8` → 卸载官方包 → 装新的一套。
+旧固件装的是官方 daeuniverse 包或旧版打包的 honk。切到 buildroot 版本后：
 
-- 两套的 `config.dae` 结构不同，**节点不会自动迁移**，需要在新面板里重新导入或粘贴分享链接；
-  旧的 `node { }` 块可以从 `/etc/honk.pre-kenzok8/config.dae` 里手工抄。
-- 若 sysupgrade 保留分区后仍显示旧菜单，先 `apk del honk luci-app-honk` 再重启。
+- 两个包的 UCI 都是 `honk.main.*`，配置基本兼容；两套官方/社区包的 `config.dae` 结构不同，
+  **节点不会自动迁移**，需要在新面板里重新导入或粘贴分享链接
+- 如果刷机后仍显示旧菜单，先 `apk del honk luci-app-honk` 再重启
 
 ### 更新
 
@@ -171,13 +170,8 @@ apk update
 apk add -u honk luci-app-honk
 ```
 
-`99-honk` 在首次装包时会清掉 world 里的本地哈希锁定（`honk><Q1…`），
-所以这里能直接 `-u` 升级。如果你是从更早的固件一路升级上来、从没刷过含这段逻辑的版本，
-先手动清一次：
-
-```sh
-sed -i 's/^honk>.*/honk/; s/^luci-app-honk>.*/luci-app-honk/' /etc/apk/world
-```
+buildroot 装进镜像的包在 apk 数据库里是普通条目（没有本地哈希锁定），
+所以不需要再清 `/etc/apk/world`。
 
 ### dllkids 源：子源可用，聚合源不挂
 
@@ -185,7 +179,7 @@ sed -i 's/^honk>.*/honk/; s/^luci-app-honk>.*/luci-app-honk/' /etc/apk/world
 `openwrt-feed-setup.sh` 也支持只挂子源：
 
 ```sh
-# 只挂 honkloom 子源（约 1 个包，体积最小）
+# 只挂 honkloom 子源
 wget -qO- https://down.dllkids.xyz/openwrt-feed/openwrt-feed-setup.sh | sh -s honkloom
 
 # 只挂 honk 子源
@@ -215,15 +209,13 @@ logread | grep owrt-como
 # removed dllkids aggregate feed (27.x pseudo-versions)
 ```
 
-固件本身仍不预置任何 dllkids 源：离线装包已经够用；
-想用 apk 原生更新（比如 `apk upgrade honkloom`）时，再按需只挂对应子源。
+固件本身不预置任何 dllkids 源；想用 apk 原生更新时再按需只挂对应子源。
 
 ### 版本维护
 
-- **构建时**：CI 的 `Scripts/Packages.sh` 从 dllkids 的 honk 子源拉
-  `manifest-honk.txt`、按里面的 SHA256 下载并校验两个 apk，覆盖本仓库里的
-  `files/usr/share/owrt-como/apk/`（失败则保留仓库里的版本，不影响构建）。
-- **刷机后**：版本就是构建时那一刻的；想追新就挂子源用 `apk add -u`。
+- **构建时**：CI 从 `kenzok8/openwrt-honk` main 和 `kenzok8/HonkLoom` main 取源码/包，
+  版本随上游分支走
+- **刷机后**：版本就是构建时那一刻的；想追新就挂子源用 `apk add -u`
 
 ## 验证
 
@@ -231,6 +223,7 @@ logread | grep owrt-como
 
 ```sh
 ls -l /etc/apk/keys/vantage-signing.pem /etc/apk/keys/dllkids-feed.pub.pem
+apk info -e honk luci-app-honk honkloom
 apk update        # 不应再出现 dllkids 的 UNTRUSTED 警告
 ```
 
@@ -238,7 +231,7 @@ apk update        # 不应再出现 dllkids 的 UNTRUSTED 警告
 
 ```sh
 cat /usr/share/owrt-como/build-info
-# 例如：b9ba3fc 2026-12-08 11:18:11 +0800
+# 例如：63e8f51 2026-12-08 12:41:07 +0800
 ```
 
 CI 在克隆本仓库后会把 `git log -1` 的结果写进这个文件，排查"固件里为什么没有某个改动"时先看它。
@@ -257,38 +250,27 @@ CI 在克隆本仓库后会把 `git log -1` 的结果写进这个文件，排查
 wget -qO- https://down.dllkids.xyz/openwrt-feed/openwrt-feed-setup.sh | sh -s honk honkloom
 ```
 
-不要再跑不带参数的 `openwrt-feed-setup.sh`——那会挂上全量聚合源（见上一节）。
-
 ## 注意
 
 - 这个包里的文件会随固件分发；sysupgrade 后仍然存在，无需手动添加。
 - 密钥只信任 anothaDev 签名的包，升级主题请定向执行：
   `apk add -u luci-theme-vantage`，不要全量 `apk upgrade`。
 - 仓库路径里的 `25.12` 对应 apk 3.x 固件；将来主干升级记得同步修改
-  CI 里的下载地址和子源 URL。
+  `vantage.list` 和 CI 里的子源 URL。
 - honk 与 dae 不能同时运行。
 
-## HonkLoom（独立面板，随固件安装）
+## HonkLoom（独立面板，随固件构建）
 
-固件里带了 HonkLoom v0.4.0 的 **OpenWrt apk**（aarch64_cortex-a53），
-首次开机由 `99-honk` 离线安装，不联网、不需要额外操作。
+HonkLoom v0.4.0 由 buildroot 从 Go 源码编译进镜像（`deploy/openwrt/Makefile` 使用
+`golang-package.mk`，`GO_PKG_BUILD_PKG=honkloom/cmd/honkloom`），文件归 `honkloom` 包所有。
 
 | 项 | 值 |
 | :--- | :--- |
-| 安装包 | `honkloom_0.4.0-r1_openwrt-25.12_aarch64_cortex-a53.apk`（3.0 MB） |
-| SHA256 | `10c28927b89c801bb9a463e8811c767341ad0a0b56cb85924b46b968455dfbf1` |
 | 服务 | `/etc/init.d/honkloom`，开机自启（`/etc/rc.d/S96honkloom`） |
 | 监听 | `0.0.0.0:2027` |
 | 状态 | `/etc/honkloom/state.json` |
 | 目标配置 | `/etc/honk/config.dae`、核心 `/usr/bin/honk-core` |
 | 菜单 | LuCI「服务 → HonkLoom」，iframe 内嵌 `:2027` |
-
-> 早期版本这里是"解包 tar.gz、直接铺文件"，会导致 apk 想升级时撞
-> `trying to overwrite ... owned by owrt-como`。改成离线 apk 安装后，
-> 文件归 `honkloom` 包所有，`apk add -u honkloom` 才能正常工作。
->
-> 0.4.0 起上游按 7 个架构出包（含 a53/a72/a76），并自带
-> `/lib/upgrade/keep.d/honkloom`，与本仓库的 `keep.d` 双保险。
 
 ### 服务启动条件
 
@@ -332,12 +314,9 @@ apk update
 apk add -u honkloom
 ```
 
-v0.4.0 起 release 也按 7 个架构分别出包，想离线升级可以直接下对应架构的 apk：
+也可以直接下 release 里对应架构的 apk 离线安装：
 
 ```sh
 # 以 aarch64_cortex-a53 / 25.12 为例
 apk add --allow-untrusted ./honkloom_0.4.0-r1_openwrt-25.12_aarch64_cortex-a53.apk
 ```
-
-固件内置的二进制仍由 `files/usr/bin/honkloom` 决定；apk 装的版本会覆盖它，
-写进 overlay，sysupgrade 后仍保留（但 apk 数据库不保留，包管理关系需要重建）。
